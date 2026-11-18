@@ -6,7 +6,7 @@ New to the SDK? Start with the [Quick Start](quick_start.md), which installs the
 
 ## Supported drones
 
-The SDK works with every Blueye model:
+The SDK works with every Blueye model, as long as the drone runs [Blunux 4.2.6 or newer](blunux-versions.md):
 
 | Model | Camera | Camera tilt | Guest ports | CV models |
 | --- | --- | --- | --- | --- |

@@ -968,6 +968,7 @@ class Camera:
                     ) from None
             return value
 
+        # The table in docs/blunux-versions.md lists these, update it with this dict
         _VERSION_GATED_PARAMS = {
             "recording_bitrate": "5.0.0",
             "recording_codec": "5.0.0",
