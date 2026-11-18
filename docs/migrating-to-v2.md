@@ -11,6 +11,8 @@ Another added benefit is the ability to list and disconnect other clients connec
 ## Requirement on Blunux v3.2 or newer
 The SDK now requires v3.2 or newer of the Blunux operating system to be installed on the drone to able to connect to it.
 
+From v2.10 the SDK requires Blunux 4.2.6 or newer, see [Blunux versions](blunux-versions.md).
+
 ## Dropped support Python 3.7
 One or several of our subdependencies has dropped support for 3.7, and in an effort to reduce the maintenance burden we decided to drop support for 3.7 when adding support for 3.11.
 

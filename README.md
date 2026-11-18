@@ -14,7 +14,7 @@ A Python package for controlling Blueye underwater drones from a computer. It dr
 ![SDK demo: connect with Drone(), set_lights(1.0), and motion.set_surge(0.3)](https://raw.githubusercontent.com/BluEye-Robotics/blueye.sdk/master/docs/media/sdk-demo.gif)
 
 ## Installation
-The SDK needs Python 3.10 or newer.
+The SDK needs Python 3.10 or newer, and a drone running [Blunux 4.2.6 or newer](https://blueye-robotics.github.io/blueye.sdk/latest/blunux-versions/).
 
 ```shell
 pip install blueye.sdk

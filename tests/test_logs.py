@@ -97,7 +97,9 @@ def Logs_object_with_two_logs(requests_mock, mocker):
                 "is_dive": True,
                 "is_open": False,
                 "log_number": 1,
+                "max_depth_magnitude": 100,
                 "name": "BYEDP123456_aabbccddeeff1234_00001",
+                "start_time": 1690979463,
                 "videos": [
                     "/videos/video_BYEDP123456_2023-08-02_122432.mp4",
                     "/videos/video_BYEDP123456_2023-08-02_122444_cam2.mp4",
@@ -110,7 +112,9 @@ def Logs_object_with_two_logs(requests_mock, mocker):
                 "is_dive": True,
                 "is_open": True,
                 "log_number": 2,
+                "max_depth_magnitude": 10,
                 "name": "BYEDP123456_aabbccddeeff1234_00002",
+                "start_time": 1691065863,
                 "videos": [
                     "/videos/video_BYEDP123456_2023-08-03_122432.mp4",
                     "/videos/video_BYEDP123456_2023-08-03_122444_cam2.mp4",
@@ -120,46 +124,8 @@ def Logs_object_with_two_logs(requests_mock, mocker):
     )
     requests_mock.get("http://192.168.1.101/logs", content=str.encode(dummy_json))
 
-    log1_json = json.dumps(
-        {
-            "blunux_version": "3.2.63-honister-master",
-            "is_dive": True,
-            "is_valid": True,
-            "log_name": "BYEDP123456_aabbccddeeff1234_00001.bez",
-            "max_depth_magnitude": 100,
-            "model_name": "Blueye X3",
-            "start_time": 1690979463,
-            "videos": [
-                "/videos/video_BYEDP123456_2023-08-02_123249.mp4",
-                "/videos/video_BYEDP123456_2023-08-02_123255_cam2.mp4",
-            ],
-        }
-    )
-    log2_json = json.dumps(
-        {
-            "blunux_version": "3.2.63-honister-master",
-            "is_dive": True,
-            "is_valid": True,
-            "log_name": "BYEDP123456_aabbccddeeff1234_00001.bez",
-            "max_depth_magnitude": 10,
-            "model_name": "Blueye X3",
-            "start_time": 1691065863,
-            "videos": [
-                "/videos/video_BYEDP123456_2023-08-03_123249.mp4",
-                "/videos/video_BYEDP123456_2023-08-03_123255_cam2.mp4",
-            ],
-        }
-    )
-    requests_mock.get(
-        "http://192.168.1.101/logs/BYEDP123456_aabbccddeeff1234_00001/dive_info",
-        content=str.encode(log1_json),
-    )
-    requests_mock.get(
-        "http://192.168.1.101/logs/BYEDP123456_aabbccddeeff1234_00002/dive_info",
-        content=str.encode(log2_json),
-    )
     mocked_drone = mocker.patch(
-        "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short="3.2.63"
+        "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short="4.2.6"
     )
     mocked_drone.connected = True
     return Logs(mocked_drone)
@@ -188,7 +154,7 @@ def test_logs_index_defaults_is_open_to_false(requests_mock, mocker):
     ]
     requests_mock.get("http://192.168.1.101/logs", json=index)
     mocked_drone = mocker.patch(
-        "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short="3.3.0"
+        "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short="4.2.6"
     )
     mocked_drone.connected = True
     assert Logs(mocked_drone)[0].is_open is False
@@ -707,9 +673,9 @@ class TestLogHttp:
         }
     ]
 
-    def drone(self, mocker, version="3.3.0"):
+    def drone(self, mocker):
         drone = mocker.patch(
-            "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short=version
+            "blueye.sdk.Drone", autospec=True, _ip="192.168.1.101", software_version_short="4.2.6"
         )
         drone.connected = True
         return drone
@@ -723,18 +689,6 @@ class TestLogHttp:
         requests_mock.get("http://192.168.1.101/logs", json=self.index)
         Logs(self.drone(mocker)).refresh_log_index(timeout=2.5)
         assert requests_mock.last_request.timeout == 2.5
-
-    def test_dive_info_requests_have_timeout(self, requests_mock, mocker):
-        index = [dict(self.index[0])]
-        del index[0]["max_depth_magnitude"]
-        requests_mock.get("http://192.168.1.101/logs", json=index)
-        requests_mock.get(
-            "http://192.168.1.101/logs/BYEDP123456_aabbccddeeff1234_00001/dive_info",
-            json={"max_depth_magnitude": 5, "start_time": 1690979463, "is_dive": True},
-        )
-        Logs(self.drone(mocker, version="3.2.63")).refresh_log_index(timeout=4)
-        assert all(request.timeout == 4 for request in requests_mock.request_history)
-        assert len(requests_mock.request_history) == 2
 
     def test_index_error_status_raises(self, requests_mock, mocker):
         requests_mock.get("http://192.168.1.101/logs", status_code=500, text="<html>oops")

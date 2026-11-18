@@ -204,11 +204,7 @@ class Mission:
 
         Returns:
             The current mission status, or None if no telemetry data has been received.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
         """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
         msg = self._parent_drone.telemetry.get(bp.MissionStatusTel)
         if msg is None:
             return None
@@ -220,11 +216,7 @@ class Mission:
 
         Returns:
             The current active mission. The mission will be empty if no mission is running.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
         """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
         return self._parent_drone._req_rep_client.get_active_mission().mission
 
     def send_new(self, mission: bp.Mission):
@@ -232,40 +224,22 @@ class Mission:
 
         Args:
             mission: The mission to send to the drone.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
         """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
         self._parent_drone._req_rep_client.set_mission(mission)
 
     def run(self):
         """Run the currently loaded mission.
 
         The mission state must be MISSION_STATE_READY before calling this method.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
         """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
         self._parent_drone._ctrl_client.run_mission()
 
     def pause(self):
-        """Pause the currently running mission.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
-        """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
+        """Pause the currently running mission."""
         self._parent_drone._ctrl_client.pause_mission()
 
     def clear(self):
-        """Clear the currently loaded mission.
-
-        Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version.
-        """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
+        """Clear the currently loaded mission."""
         self._parent_drone._ctrl_client.clear_mission()
 
     def _get_state(self) -> Optional[bp.MissionState]:
@@ -345,12 +319,10 @@ class Mission:
                 clear a previous mission, and for the new mission to become ready.
 
         Raises:
-            RuntimeError: If the connected drone does not meet the required Blunux version, or the
-                drone fails to load the mission.
+            RuntimeError: If the drone fails to load the mission.
             TimeoutError: If no mission status arrives, or the mission does not become inactive or
                 ready, within the timeout.
         """
-        self._parent_drone._verify_required_blunux_version("4.0.5")
 
         # Wait for a status to know whether a previous mission has to be cleared first
         state = self._wait_for_state(None, timeout, "known")

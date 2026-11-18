@@ -28,7 +28,7 @@ def test_drones_on_blunux_5_2_report_the_imu_flags(mocked_drone):
     assert flags["depth_read"] is True
 
 
-@pytest.mark.parametrize("mocked_drone", ["3.2.62", "5.1.7", "5.1.17"], indirect=True)
+@pytest.mark.parametrize("mocked_drone", ["4.2.6", "5.1.7", "5.1.17"], indirect=True)
 def test_older_drones_leave_the_imu_flags_out(mocked_drone):
     # An older drone never sets them, so they would read as false rather than missing
     _seed_error_flags(mocked_drone, depth_read=True)
@@ -47,11 +47,11 @@ def test_has_attitude_follows_the_imu_attitude_flag(mocked_drone, attitude_faile
 
 @pytest.mark.parametrize("mocked_drone", ["5.2.0"], indirect=True)
 def test_has_attitude_is_none_before_the_drone_reports(mocked_drone):
-    # On Blunux 3.3 and newer a missing message is asked for, and the mock answers empty
+    # A missing message is asked for, and the mock answers empty
     assert mocked_drone.has_attitude() is None
 
 
-@pytest.mark.parametrize("mocked_drone", ["3.2.62", "5.1.7"], indirect=True)
+@pytest.mark.parametrize("mocked_drone", ["4.2.6", "5.1.7"], indirect=True)
 def test_has_attitude_needs_blunux_5_2(mocked_drone):
     _seed_error_flags(mocked_drone, imu_attitude=False)
     with pytest.raises(RuntimeError, match="5.2 or higher is required"):

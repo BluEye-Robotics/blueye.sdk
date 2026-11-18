@@ -849,6 +849,8 @@ class Test4kCameraFeatures:
         from blueye.sdk.camera import Camera
 
         guestport_camera = Camera(mocked_drone, is_guestport_camera=True)
+        # connect() has asked for the drone info, which is not what this test is about
+        mocked_drone._req_rep_client.get_telemetry_msg.reset_mock()
         assert getattr(guestport_camera, getter)() is None
         mocked_drone._req_rep_client.get_telemetry_msg.assert_not_called()
 
