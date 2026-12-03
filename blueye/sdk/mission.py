@@ -40,6 +40,8 @@ def create_waypoint_instruction(
                                  of 0 and keep the drone's depth.
         circle_of_acceptance: The radius of the circle of acceptance (meters).
         speed_to_target: The speed to the waypoint (m/s).
+        speed_to_depth: The vertical speed to the depth set point (m/s). Not used when depth is
+                        None.
         waypoint_id: The ID of the waypoint.
 
     Raises:
