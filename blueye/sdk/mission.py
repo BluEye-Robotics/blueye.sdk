@@ -36,7 +36,8 @@ def create_waypoint_instruction(
         depth (float, optional): The depth of the waypoint (meters below surface). 0 holds the
                                  drone at the surface on the way to the waypoint. None (the
                                  default) leaves the depth set point out, and the drone keeps
-                                 the depth it has. Older Blunux versions ignore a depth of 0.
+                                 the depth it has. Blunux versions before 6.0 ignore a depth
+                                 of 0 and keep the drone's depth.
         circle_of_acceptance: The radius of the circle of acceptance (meters).
         speed_to_target: The speed to the waypoint (m/s).
         waypoint_id: The ID of the waypoint.
