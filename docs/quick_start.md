@@ -96,6 +96,8 @@ To use the SDK, your computer must be connected to the drone via the surface uni
 on how to turn on the drone and surface unit, you can watch the
 [quick start video](https://support.blueye.no/hc/en-us/articles/360006901473-Quick-Start-Guide).
 
+The drone must run Blunux 4.2.6 or newer, see [Blunux versions](blunux-versions.md).
+
 ## Control the drone
 Most of the functionality is controlled using getter and setter methods. We will illustrate their
 use by showing how to control the lights:

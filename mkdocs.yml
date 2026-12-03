@@ -115,6 +115,7 @@ nav:
   - "Configure drone parameters": "configuration.md"
   - "Subscribing to a telemetry message": "telemetry-callback.md"
   - "Blueye drone models": "models.md"
+  - "Blunux versions": "blunux-versions.md"
   - "Drone model and hardware": "drone-info.md"
   - "Peripherals": "peripherals.md"
   - "Visualize live sensor data": "foxglove-bridge.md"

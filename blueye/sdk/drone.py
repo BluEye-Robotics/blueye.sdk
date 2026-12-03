@@ -23,7 +23,12 @@ from .connection import (
     WatchdogPublisher,
     message_type_name,
 )
-from .constants import EVENT_DRIVEN_TELEMETRY, IMU_ERROR_FLAGS, JETSON_MODELS
+from .constants import (
+    EVENT_DRIVEN_TELEMETRY,
+    IMU_ERROR_FLAGS,
+    JETSON_MODELS,
+    MINIMUM_BLUNUX_VERSION,
+)
 from .guestport import (
     GenericServo,
     Gripper,
@@ -278,11 +283,8 @@ class Telemetry:
         try:
             msg = self._parent_drone._telemetry_watcher.get(msg_type)
         except KeyError:
-            if version.parse(self._parent_drone.software_version_short) >= version.parse("3.3"):
-                msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
-                if msg == b"":
-                    return None
-            else:
+            msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
+            if msg == b"":
                 return None
         if deserialize:
             return msg_type.deserialize(msg)
@@ -490,6 +492,20 @@ class Drone:
             raise RuntimeError(
                 f"Blunux version of connected drone is {self.software_version_short}. Version "
                 f"{requirement} or higher is required."
+            )
+
+    def _verify_supported_blunux_version(self):
+        """Refuse a drone that runs a Blunux version the SDK no longer supports.
+
+        Raises:
+            RuntimeError: If the drone runs a Blunux version older than `MINIMUM_BLUNUX_VERSION`.
+        """
+        if version.parse(self.software_version_short) < version.parse(MINIMUM_BLUNUX_VERSION):
+            raise RuntimeError(
+                f"The drone runs Blunux {self.software_version_short}, and this version of "
+                f"blueye.sdk needs Blunux {MINIMUM_BLUNUX_VERSION} or newer. Update the drone "
+                "with the Blueye app, or install blueye.sdk 2.9, which connects to Blunux 3.2 "
+                "and newer."
             )
 
     def _update_drone_info(self, timeout: float = 3):
@@ -706,12 +722,13 @@ class Drone:
 
         Raises:
             ConnectionError: If the connection attempt fails.
-            RuntimeError: If the Blunux version of the connected drone is too old.
+            RuntimeError: If the drone runs a Blunux version older than
+                [`MINIMUM_BLUNUX_VERSION`][blueye.sdk.constants.MINIMUM_BLUNUX_VERSION].
         """
         logger.info(f"Attempting to connect to drone at {self._ip}")
         time_connection_start = time.time()
         self._update_drone_info(timeout=timeout)
-        self._verify_required_blunux_version("3.2")
+        self._verify_supported_blunux_version()
 
         self._telemetry_watcher = TelemetryClient(self)
         self._ctrl_client = CtrlClient(self)
@@ -889,19 +906,17 @@ class Drone:
           report at all: whatever the flag says
         """
         try:
-            if version.parse(self.software_version_short) >= version.parse("3.3"):
-                # From the drone rather than the cached telemetry, at most a second old
-                payload = self._req_rep_client.get_telemetry_msg(
-                    blueye.protocol.ConnectedClientsTel
-                ).payload.value
-                if payload == b"":
-                    return self.in_control
-                report = blueye.protocol.ConnectedClientsTel.deserialize(payload)
-                client_in_control = report.client_id_in_control
-            else:
-                client_in_control = self.get_client_in_control()
+            # From the drone rather than the cached telemetry, at most a second old
+            payload = self._req_rep_client.get_telemetry_msg(
+                blueye.protocol.ConnectedClientsTel
+            ).payload.value
         except blueye.protocol.exceptions.ResponseTimeout:
             return self.in_control
+        if payload == b"":
+            return self.in_control
+        client_in_control = blueye.protocol.ConnectedClientsTel.deserialize(
+            payload
+        ).client_id_in_control
         if not client_in_control:
             return self.in_control
         return client_in_control == self.client_id

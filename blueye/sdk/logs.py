@@ -13,7 +13,6 @@ import proto
 import requests
 import tabulate
 from google.protobuf.internal.decoder import _DecodeVarint as decodeVarint
-from packaging import version
 
 from .utils import deserialize_any_to_message
 
@@ -383,7 +382,7 @@ class Logs:
         This is method is run on the first log access by default, but if you would like to check
         for new log files it can be called at any time.
 
-        `timeout` is the seconds to wait for each request to the drone. Raises
+        `timeout` is the seconds to wait for the drone's answer. Raises
         `requests.HTTPError` if the drone answers with an error status.
         """
         if not self._parent_drone.connected:
@@ -396,16 +395,6 @@ class Logs:
         response = requests.get(logs_endpoint, timeout=timeout)
         response.raise_for_status()
         logs: List[dict] = response.json()
-
-        if version.parse(self._parent_drone.software_version_short) < version.parse("3.3"):
-            # Extend index with dive info, sends a request for each log file so can be quite slow
-            # for drones with many logs. Not necessary for Blunux >= 3.3 as dive info is included in
-            # the index.
-            logger.debug(f"Getting dive info for {len(logs)} logs")
-            for index, log in enumerate(logs):
-                response = requests.get(f"{logs_endpoint}/{log['name']}/dive_info", timeout=timeout)
-                response.raise_for_status()
-                logs[index].update(response.json())
 
         # Instantiate log objects for each log
         logger.debug(f"Creating log objects for {len(logs)} logs")

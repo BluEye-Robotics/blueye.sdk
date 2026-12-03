@@ -10,6 +10,8 @@ from freezegun import freeze_time
 
 from blueye.sdk import Drone
 from blueye.sdk.camera import Camera
+from blueye.sdk.constants import MINIMUM_BLUNUX_VERSION
+from tests.conftest import DRONE_INFO_X3
 
 
 class TestLights:
@@ -100,29 +102,24 @@ def test_feature_list_is_empty_on_old_versions(mocked_drone, requests_mock):
 
 def test_software_version(mocked_drone):
     mocked_drone._update_drone_info()
-    assert mocked_drone.software_version == "3.2.62-honister-master"
-    assert mocked_drone.software_version_short == "3.2.62"
+    assert mocked_drone.software_version == "4.2.6-styhead-master"
+    assert mocked_drone.software_version_short == "4.2.6"
 
 
-def test_connect_fails_on_old_versions(mocked_drone, requests_mock):
-    mocked_drone.software_version_short = "1.3.2"
-    dummy_drone_info = {
-        "commit_id_csys": "299238949a",
-        "hardware_id": "ea9ac92e1817a1d4",
-        "manufacturer": "Blueye Robotics",
-        "model_description": "Blueye Pioneer Underwater Drone",
-        "model_name": "Blueye Pioneer",
-        "model_url": "https://www.blueyerobotics.com",
-        "operating_system": "blunux",
-        "serial_number": "BYEDP123456",
-        "sw_version": "1.3.2-rocko-master",
-    }
+@pytest.mark.parametrize("sw_version", ["1.3.2-rocko-master", "4.2.5-styhead-master"])
+def test_connect_fails_on_old_versions(mocked_drone, requests_mock, sw_version):
     requests_mock.get(
         "http://192.168.1.101/diagnostics/drone_info",
-        content=json.dumps(dummy_drone_info).encode(),
+        json=dict(DRONE_INFO_X3, sw_version=sw_version),
     )
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="needs Blunux 4.2.6 or newer"):
         mocked_drone.connect()
+
+
+def test_connect_accepts_the_minimum_version(mocked_drone):
+    # The fixture has connected to a drone that runs exactly the minimum
+    assert mocked_drone.software_version_short == MINIMUM_BLUNUX_VERSION
+    assert mocked_drone.connected is True
 
 
 def test_depth_reading(mocked_drone):
@@ -440,21 +437,16 @@ class TestTelemetry:
         mocked_drone._telemetry_watcher._state = {}
         assert mocked_drone.telemetry.get(bp.DepthTel) is None
 
-    def test_get_sends_request_if_blunux_newer_than_3_3(self, mocked_drone):
-        mocked_drone.software_version_short = "3.3.0"
+    def test_get_asks_the_drone_for_a_message_not_received(self, mocked_drone):
         mocked_drone._telemetry_watcher._state = {}
-
+        depth_tel = bp.DepthTel(depth={"value": 10})
+        # connect() has asked for the drone info already
+        mocked_drone._req_rep_client.get_telemetry_msg.reset_mock()
         mocked_drone._req_rep_client.get_telemetry_msg.return_value = bp.GetTelemetryRep(
-            payload={"value": b""}
+            payload={"value": bp.DepthTel.serialize(depth_tel)}
         )
-        mocked_drone.telemetry.get(bp.DepthTel)
-        mocked_drone._req_rep_client.get_telemetry_msg.assert_called_once()
-
-    def test_get_no_request_for_blunux_older_than_3_3(self, mocked_drone):
-        mocked_drone.software_version_short = "3.2.0"
-        mocked_drone._telemetry_watcher._state = {}
-        assert mocked_drone.telemetry.get(bp.DepthTel) is None
-        mocked_drone._req_rep_client.get_telemetry_msg.assert_not_called()
+        assert mocked_drone.telemetry.get(bp.DepthTel) == depth_tel
+        mocked_drone._req_rep_client.get_telemetry_msg.assert_called_once_with(bp.DepthTel)
 
     def test_get_deserializer(self, mocked_drone):
         depth_tel = bp.DepthTel(depth={"value": 10})
@@ -829,8 +821,7 @@ class TestZeroThrustOnDisconnect:
 
     @staticmethod
     def _drone_reports_controller(drone, client_id_in_control):
-        """Answer the fresh request disconnect() makes on Blunux 3.3+ with this controller."""
-        drone.software_version_short = "5.0.0"
+        """Answer the fresh request disconnect() makes with this controller."""
         tel = bp.ConnectedClientsTel(client_id_in_control=client_id_in_control)
         drone._req_rep_client.get_telemetry_msg.return_value = bp.GetTelemetryRep(
             payload={
@@ -881,20 +872,6 @@ class TestZeroThrustOnDisconnect:
         mocked_drone._req_rep_client.get_telemetry_msg.side_effect = bp.exceptions.ResponseTimeout
         mocked_drone.disconnect()
         ctrl.set_motion_input.assert_called_once_with(0, 0, 0, 0, 0, 0, roll=0, pitch=0)
-
-    def test_old_drones_use_the_cached_report(self, mocked_drone):
-        # Blunux before 3.3 cannot be asked for a telemetry message, the cache is all there is
-        mocked_drone.connect()
-        assert mocked_drone.software_version_short == "3.2.62"
-        ctrl = mocked_drone._ctrl_client
-        req_rep = mocked_drone._req_rep_client
-        ctrl.set_motion_input.reset_mock()
-        mocked_drone._telemetry_watcher._state[bp.ConnectedClientsTel] = (
-            bp.ConnectedClientsTel.serialize(bp.ConnectedClientsTel(client_id_in_control=5))
-        )
-        mocked_drone.disconnect()
-        ctrl.set_motion_input.assert_not_called()
-        req_rep.get_telemetry_msg.assert_not_called()
 
     def test_connect_zeroes_again_at_the_end(self, mocked_drone):
         # Once before the watchdog thread starts, once after the setup, see connect()
