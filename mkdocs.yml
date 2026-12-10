@@ -110,6 +110,7 @@ nav:
       - "Listing and downloading log files": "logs/listing-and-downloading.md"
       - "Visualize dive log data in Foxglove": "logs/foxglove-bez-to-mcap.md"
       - "Plotting log files": "logs/plotting.md"
+      - "Reading multibeam recordings": "logs/multibeam-recordings.md"
       - "Runtime logs": "logs/runtime-logs.md"
       - "Legacy log file format": "logs/legacy-log-file-format.md"
   - "Configure drone parameters": "configuration.md"
