@@ -74,6 +74,15 @@ class WatchdogPublisher(threading.Thread):
         self._exit_flag.set()
 
 
+TELEMETRY_PORT = 5555
+"""The port the drone publishes its telemetry on."""
+
+MULTIBEAM_TELEMETRY_PORT = 5558
+"""The port the multibeam sonar driver publishes `MultibeamPingTel` on.
+
+The port is only open while a multibeam sonar is connected to a guest port."""
+
+
 class Callback(NamedTuple):
     """Specifications for callback for telemetry messages.
 
@@ -95,23 +104,49 @@ class Callback(NamedTuple):
 class TelemetryClient(threading.Thread):
     """A thread that handles telemetry messages from the drone"""
 
-    def __init__(self, parent_drone: "blueye.sdk.Drone", context: zmq.Context = None):
+    def __init__(
+        self,
+        parent_drone: "blueye.sdk.Drone",
+        context: zmq.Context = None,
+        port: int = TELEMETRY_PORT,
+        topics: Tuple[str, ...] = ("",),
+        receive_high_water_mark: Optional[int] = None,
+        share_callbacks_with: Optional["TelemetryClient"] = None,
+    ):
         """Initialize the TelemetryClient.
 
         Args:
             parent_drone (blueye.sdk.Drone): The parent drone instance.
             context (zmq.Context, optional): The ZeroMQ context.
+            port (int, optional): The port on the drone to subscribe to.
+            topics (Tuple[str, ...], optional): The message type names to subscribe to, with
+                the `blueye.protocol.` prefix. A name also matches every type that starts with
+                it, and the default, an empty name, matches all.
+            receive_high_water_mark (int, optional): How many messages the socket queues while
+                the callbacks are busy, before it drops new ones. Left out, the ZeroMQ default
+                of 1000 is used.
+            share_callbacks_with (TelemetryClient, optional): Another client whose callbacks
+                this client also calls. A callback added to or removed from either one applies
+                to both.
         """
         super().__init__(daemon=True)
         self._parent_drone = parent_drone
         self._zmq_context = context or zmq.Context().instance()
         self._socket = self._zmq_context.socket(zmq.SUB)
-        self._socket.connect(f"tcp://{self._parent_drone._ip}:5555")
-        self._socket.setsockopt_string(zmq.SUBSCRIBE, "")
+        if receive_high_water_mark is not None:
+            # Has to be set before connecting to apply
+            self._socket.setsockopt(zmq.RCVHWM, receive_high_water_mark)
+        self._socket.connect(f"tcp://{self._parent_drone._ip}:{port}")
+        for topic in topics:
+            self._socket.setsockopt_string(zmq.SUBSCRIBE, topic)
         self._exit_flag = threading.Event()
         self._state_lock = threading.Lock()
-        self._callbacks_lock = threading.Lock()
-        self._callbacks: List[Callback] = []
+        if share_callbacks_with is None:
+            self._callbacks_lock = threading.Lock()
+            self._callbacks: List[Callback] = []
+        else:
+            self._callbacks_lock = share_callbacks_with._callbacks_lock
+            self._callbacks = share_callbacks_with._callbacks
         self._state: Dict[proto.message.Message, bytes] = {}
         """`_state` is dictionary of the latest received messages, where the key is the protobuf
         message class, eg. blueye.protocol.DepthTel and the value is the serialized protobuf
@@ -159,11 +194,15 @@ class TelemetryClient(threading.Thread):
         poller = zmq.Poller()
         poller.register(self._socket, zmq.POLLIN)
 
-        while not self._exit_flag.is_set():
-            events_to_be_processed = poller.poll(10)
-            if len(events_to_be_processed) > 0:
-                msg = self._socket.recv_multipart()
-                self._handle_message(msg)
+        try:
+            while not self._exit_flag.is_set():
+                events_to_be_processed = poller.poll(10)
+                if len(events_to_be_processed) > 0:
+                    msg = self._socket.recv_multipart()
+                    self._handle_message(msg)
+        finally:
+            # A drone object can connect many times, and each connection opens new sockets
+            self._socket.close(linger=0)
 
     def add_callback(
         self,
