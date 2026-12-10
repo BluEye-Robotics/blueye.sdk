@@ -521,7 +521,9 @@ paths:
                                               0.25m or if any of the auto functions have been used the log will be
                                               classified as a dive.
                     videos:
-                      description: List of paths to videos recorded during the dive.
+                      description: |
+                        List of paths to videos recorded during the dive. Files on removable
+                        USB storage are under `/videos/external/`.
                       type: array
                       items:
                         type: string
@@ -534,8 +536,8 @@ paths:
                       items:
                         type: string
                       example:
-                      - /videos/picture_BYEDP070018_2023-07-31_125743.mp4
-                      - /videos/picture_BYEDP070018_2023-07-31_125743_cam2.mp4
+                      - /videos/picture_BYEDP070018_2023-07-31_125743.120.jpg
+                      - /videos/picture_BYEDP070018_2023-07-31_125743.120_cam2.jpg
                     multibeam_recordings:
                       description: List of paths to multibeam recordings taken during
                         the dive.
@@ -1026,7 +1028,9 @@ paths:
         schema:
           type: string
           example: picture_BYEDP123456_2019-01-01_000001.001.jpg
-        description: Name of the image file to download.
+        description: |
+          Name of the image file to download. For a picture on removable USB storage,
+          put `external/` in front of the name.
         required: true
       - in: query
         name: ignore-exif-titles
@@ -1249,6 +1253,13 @@ paths:
           example: video_BYEDP123456_2019-01-01_000001.mp4
         description: Name of the videofile to download subtitle file for.
         required: true
+      - in: query
+        name: no-file-check
+        schema:
+          type: boolean
+        description: |
+          Skip the check that the video file exists on the internal storage. Needed for
+          a video on removable USB storage, and for one that has been deleted from the drone.
       - in: query
         name: format
         schema:
