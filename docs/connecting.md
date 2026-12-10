@@ -25,6 +25,7 @@ The default `Drone()` connection is eligible for control. If nobody holds contro
 | `log_notifications=True` | Log incoming drone notifications through Python's `logging` module. Configure logging to display them. |
 | `client_info=...` | Supply a [`blueye.protocol.ClientInfo`][blueye.protocol.types.message_formats.ClientInfo]; otherwise the SDK identifies itself using its version, OS and hostname. |
 | `request_timeout=2.0` | Seconds to wait for the drone to answer a request, see [Requests and their timeout](#requests-and-their-timeout). |
+| `auto_reconnect=True` | Register with the drone again when it has dropped this client, see [When the link drops](#when-the-link-drops). |
 | `auto_connect=False` | Construct the object without connecting; call `connect()` later. |
 
 `connect_as_observer`, notification logging and the other connection options must be passed to `connect()` itself when using `auto_connect=False`; they are not saved for a later call.
@@ -73,14 +74,56 @@ The failsafe also runs 3 seconds after the client in control disconnects, unless
 
 The first client to connect without `connect_as_observer=True` is in control. When the client in control disconnects, or is dropped from the client list after about 4 seconds of silence, the drone hands control to the client that has been connected the longest among those that did not connect as observers. If there is none, nobody is in control and the drone reports client id 0.
 
-[`Drone.in_control`][blueye.sdk.drone.Drone.in_control] is set when the connection is made and by [`take_control`][blueye.sdk.drone.Drone.take_control]. It is not updated afterwards, so after a handover it is stale. Compare [`get_client_in_control`][blueye.sdk.drone.Drone.get_client_in_control] with `client_id` for the current answer:
+[`Drone.in_control`][blueye.sdk.drone.Drone.in_control] follows this. It is set from the drone's reply when the connection is made, and after that from the client list the drone publishes once a second, so it is at most about a second behind. [`on_control_changed`][blueye.sdk.drone.Drone.on_control_changed] registers a function that is called with the new value whenever it changes:
 
 ```python
 from blueye.sdk import Drone
 
-d = Drone()
-in_control_now = d.get_client_in_control() == d.client_id
+def control_changed(in_control: bool):
+    print("In control" if in_control else "Not in control")
+
+with Drone() as drone:
+    drone.on_control_changed(control_changed)
+    print(drone.in_control)
+    ...
 ```
+
+The drone keeps the last motion input it received across a handover. Whenever this client gets control, the SDK therefore zeroes the thruster setpoints before it calls the function, which can then set motion of its own.
+
+The function runs on one of the SDK's threads, most often the one that receives telemetry, so it should return quickly. [`remove_control_changed_callback`][blueye.sdk.drone.Drone.remove_control_changed_callback] takes the id that `on_control_changed` returned.
+
+## When the link drops
+
+A break in the Wi-Fi or tether link stops both directions: no telemetry arrives, and the watchdog messages do not reach the drone. The getters keep returning the last telemetry message that arrived. [`telemetry.get_age`][blueye.sdk.drone.Telemetry.get_age] tells how old that is:
+
+```python
+import blueye.protocol
+
+age = drone.telemetry.get_age(blueye.protocol.DepthTel)
+if age is None or age > 1:
+    print("No fresh depth reading")
+```
+
+After 2 seconds without any telemetry the SDK logs a warning through Python's `logging` module, and it logs again when telemetry is back.
+
+What the drone has done by then depends on how long the break was:
+
+- After 3 seconds without a watchdog message from the client in control, the drone runs the failsafe described above.
+- After more than 3 whole seconds, which in practice is 4 seconds or more, it drops the client from its list. If that client was in control, control goes to the next client in line.
+- When the watchdog messages reach the drone again, it lists the client id once more, now as an observer named "Unknown device". An observer is never given control.
+
+So after a break of 4 seconds or more, a script that was in control is an observer. The drone drops its motion input when nobody else is in control. The SDK sees this in the client list when telemetry is back: `in_control` turns False, the `on_control_changed` functions are called, and a warning is logged.
+
+What happens next is up to [`auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect]:
+
+- `False`, the default: nothing. The script stays an observer until it calls [`disconnect`][blueye.sdk.drone.Drone.disconnect] and [`connect`][blueye.sdk.drone.Drone.connect].
+- `True`: the SDK registers with the drone again, as the Blueye app does. It gets a new `client_id`, and it gets control back when no other client that can hold control is connected. It then zeroes every thruster setpoint and sets the drone's clock, as a new connection does. Lights, auto modes and a mission that the failsafe stopped are not restored, so a script should set them again when `on_control_changed` reports control.
+
+```python
+drone = Drone(auto_reconnect=True)
+```
+
+A shorter break changes nothing in the client list, and the SDK carries on as before.
 
 ## Observers
 

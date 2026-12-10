@@ -32,6 +32,10 @@ class WatchdogPublisher(threading.Thread):
         self._socket = self._zmq_context.socket(zmq.PUB)
         self._socket.connect(f"tcp://{self._parent_drone._ip}:5557")
         self._exit_flag = threading.Event()
+        self._paused = False
+        # Held while a watchdog message is built and sent, so that pause() returns with none
+        # on its way
+        self._send_lock = threading.Lock()
 
     def run(self):
         """Run the watchdog publisher thread.
@@ -52,22 +56,38 @@ class WatchdogPublisher(threading.Thread):
 
         Nothing is sent before the drone has handed out a client id. A pet with client id 0
         counts as the client in control whenever nobody is, so an unregistered client must stay
-        quiet.
+        quiet. Nothing is sent while paused either.
 
         Args:
             duration (int): The duration of the connection.
         """
-        if self._parent_drone.client_id is None:
-            return
-        msg = blueye.protocol.WatchdogCtrl(
-            connection_duration={"value": duration}, client_id=self._parent_drone.client_id
-        )
-        self._socket.send_multipart(
-            [
-                bytes(msg._pb.DESCRIPTOR.full_name, "utf-8"),
-                blueye.protocol.WatchdogCtrl.serialize(msg),
-            ]
-        )
+        with self._send_lock:
+            if self._parent_drone.client_id is None or self._paused:
+                return
+            msg = blueye.protocol.WatchdogCtrl(
+                connection_duration={"value": duration}, client_id=self._parent_drone.client_id
+            )
+            self._socket.send_multipart(
+                [
+                    bytes(msg._pb.DESCRIPTOR.full_name, "utf-8"),
+                    blueye.protocol.WatchdogCtrl.serialize(msg),
+                ]
+            )
+
+    def pause(self):
+        """Send no watchdog messages until `resume`.
+
+        For a client that registers again: a watchdog message from the client in control arms
+        the thrusters, so none goes out with the new client id before the zero setpoint has.
+        A message that is being sent has gone out when this returns.
+        """
+        with self._send_lock:
+            self._paused = True
+
+    def resume(self):
+        """Send watchdog messages again after `pause`."""
+        with self._send_lock:
+            self._paused = False
 
     def stop(self):
         """Stop the watchdog thread started by run()."""
@@ -116,6 +136,11 @@ class TelemetryClient(threading.Thread):
         """`_state` is dictionary of the latest received messages, where the key is the protobuf
         message class, eg. blueye.protocol.DepthTel and the value is the serialized protobuf
         message"""
+        # When each message type last arrived, on the monotonic clock
+        self._received_at: Dict[proto.message.Message, float] = {}
+        # When anything last arrived. Starts at creation, so a drone that never sends anything
+        # counts as silent from then on.
+        self._last_received = time.monotonic()
 
     def _handle_message(self, msg: Tuple[bytes, bytes]):
         """Handle an incoming telemetry message.
@@ -123,6 +148,9 @@ class TelemetryClient(threading.Thread):
         Args:
             msg (Tuple[bytes, bytes]): The message type and payload.
         """
+        received_at = time.monotonic()
+        # A message of a type this SDK does not know still shows that the link is up
+        self._last_received = received_at
         msg_type_name = msg[0].decode("utf-8").replace("blueye.protocol.", "")
         try:
             msg_type = blueye.protocol.__getattribute__(msg_type_name)
@@ -134,6 +162,7 @@ class TelemetryClient(threading.Thread):
         msg_payload = msg[1]
         with self._state_lock:
             self._state[msg_type] = msg_payload
+            self._received_at[msg_type] = received_at
         # Iterate over a snapshot so a callback can add or remove callbacks (including itself)
         # without skipping the next entry in the list.
         with self._callbacks_lock:
@@ -213,6 +242,28 @@ class TelemetryClient(threading.Thread):
         """
         with self._state_lock:
             return self._state[key]
+
+    def get_age(self, key: proto.message.Message) -> Optional[float]:
+        """Seconds since a message of a specific type last arrived.
+
+        Args:
+            key (proto.message.Message): The message type.
+
+        Returns:
+            The age of the stored message in seconds, or None if none has arrived.
+        """
+        with self._state_lock:
+            received_at = self._received_at.get(key)
+        if received_at is None:
+            return None
+        return time.monotonic() - received_at
+
+    def seconds_since_last_message(self) -> float:
+        """Seconds since a telemetry message of any type last arrived.
+
+        Counted from when the client was created until the first message has arrived.
+        """
+        return time.monotonic() - self._last_received
 
     def stop(self):
         """Stop the telemetry client thread."""

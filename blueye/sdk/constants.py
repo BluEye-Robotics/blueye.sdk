@@ -61,6 +61,15 @@ Drones running older Blunux do not report them, and the flags read as false ther
 """
 
 
+TELEMETRY_SILENCE_TIMEOUT = 2.0
+"""Seconds without any telemetry before the SDK logs that the drone has gone quiet.
+
+The drone publishes several messages many times a second, so this long without one means the
+link is down. The drone drops a client whose watchdog messages have been missing for more than
+3 seconds, see [`Drone.auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect].
+"""
+
+
 class WaterDensities:
     """
     Various typical densities for water (in grams/liter).
