@@ -260,7 +260,6 @@ class TestOverlayLogoControl:
         assert mocked_drone.camera.overlay.get_logo() == bp.LogoType.LOGO_TYPE_NONE
 
     def test_upload_logo(self, mocked_drone: Drone, requests_mock, mocker):
-        mocked_drone.software_version_short = "1.8.72"
         requests_mock.post("http://192.168.1.101/asset/logo")
         mocked_open = mocker.patch("builtins.open", mocker.mock_open())
         logo_path = "/tmp/logo.png"

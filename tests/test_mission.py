@@ -63,7 +63,6 @@ example_mission_json = (
 
 @pytest.fixture
 def mocked_drone(mocked_drone: blueye.sdk.Drone, mocker):
-    mocked_drone.software_version_short = "4.0.5"
     mocked_drone.telemetry = mocker.patch("blueye.sdk.drone.Telemetry")
     return mocked_drone
 
@@ -71,24 +70,6 @@ def mocked_drone(mocked_drone: blueye.sdk.Drone, mocker):
 @pytest.fixture
 def mocked_open(mocker):
     return mocker.patch("blueye.sdk.mission.open", mocker.mock_open())
-
-
-def test_mission_planning_on_old_versions_raises_exception(mocked_drone):
-    mocked_drone.software_version_short = "3.2.62"
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.get_status()
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.get_active()
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.send_new(example_mission)
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.run()
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.pause()
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.clear()
-    with pytest.raises(RuntimeError):
-        mocked_drone.mission.load_and_run(example_mission)
 
 
 def test_get_status_returns_none_on_missing_telemetry(mocked_drone):

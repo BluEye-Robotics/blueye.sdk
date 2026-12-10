@@ -4,6 +4,14 @@ This file contains constants used by the SDK.
 
 import blueye.protocol as bp
 
+MINIMUM_BLUNUX_VERSION = "4.2.6"
+"""The oldest Blunux version the SDK connects to, which is also the oldest the Blueye app accepts.
+
+[`Drone.connect`][blueye.sdk.drone.Drone.connect] raises on a drone that runs an older version.
+Features that need a newer version than this are listed in the Blunux versions page of the
+documentation.
+"""
+
 JETSON_MODELS = frozenset({bp.Model.MODEL_X3_ULTRA, bp.Model.MODEL_X7})
 """Drone models built on the NVIDIA Jetson platform.
 

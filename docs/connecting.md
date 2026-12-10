@@ -4,7 +4,7 @@ A [`Drone`][blueye.sdk.drone.Drone] object connects when it is created and stays
 
 ## Choosing how to connect
 
-Connections require Blunux 3.2 or newer. Use an observer connection for telemetry, log downloads, or other work that should leave control with the pilot:
+Connections require Blunux 4.2.6 or newer, see [Blunux versions](blunux-versions.md). Use an observer connection for telemetry, log downloads, or other work that should leave control with the pilot:
 
 ```python
 from blueye.sdk import Drone
