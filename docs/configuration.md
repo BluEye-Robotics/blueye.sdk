@@ -75,7 +75,7 @@ The `timeout` parameter controls how long to wait for the drone to respond to ea
 
 /// admonition | Setters send every parameter
     type: warning
-Each camera setter sends the full set of camera parameters, not only the one it changes. It fills in the rest from the parameters the SDK read last: on the first setter call, or by the most recent getter. A change made from the Blueye app after that read is written back over, and two setters in a row can undo each other if a getter ran in between. `configure()` reads the parameters when the block starts and sends one request, so use it when changing several parameters. The overlay setters work the same way with the overlay parameters. Sending only the changed field is tracked in [#221](https://github.com/BluEye-Robotics/blueye.sdk/issues/221).
+Each camera setter sends the full set of camera parameters, not only the one it changes. It fills in the rest from the parameters the SDK read last: on the first setter call, or by the most recent getter. A change made from the Blueye app after that read is written back over, and two setters in a row can undo each other if a getter ran in between. `configure()` reads the parameters when the block starts and sends one request, so use it when changing several parameters. Sending only the changed field is tracked in [#221](https://github.com/BluEye-Robotics/blueye.sdk/issues/221).
 ///
 
 Exposure and white balance apply to every model, with -1 for automatic: [`set_exposure`][blueye.sdk.camera.Camera.set_exposure] and [`set_whitebalance`][blueye.sdk.camera.Camera.set_whitebalance]. [`set_gain`][blueye.sdk.camera.Camera.set_gain] differs per model: -1 keeps the current gain on the Pioneer, Pro, X1 and X3, and on the X3 Ultra and X7 a manual gain only takes effect with a manual exposure. [`set_hue`][blueye.sdk.camera.Camera.set_hue] only has an effect on the Pioneer, Pro, X1 and X3.
@@ -185,6 +185,22 @@ overlay.set_title("Pier inspection")
 overlay.set_depth_unit(bp.DepthUnit.DEPTH_UNIT_METERS)
 overlay.set_font_size(bp.FontSize.FONT_SIZE_PX25)
 ```
+
+The drone does not store the overlay settings. They start from the drone's defaults every time it boots, and the Blueye app sends its own settings when it takes control. A script that needs a certain overlay has to set it after `connect()`.
+
+The drone takes the overlay parameters as one full set. Each setter reads the set from the drone, changes its own parameter and sends the set back, so the settings made from the Blueye app are kept. A setter called within a second of the previous one skips the read and builds on what that one sent, because the drone takes a moment to report a change. To set several parameters in one request, change the message from [`get_parameters`][blueye.sdk.camera.Overlay.get_parameters] and send it with [`set_parameters`][blueye.sdk.camera.Overlay.set_parameters]:
+
+```python
+parameters = overlay.get_parameters()
+parameters.depth_enabled = True
+parameters.heading_enabled = True
+parameters.title = "Pier inspection"
+overlay.set_parameters(parameters)
+```
+
+`set_parameters` sends the values as they are, without the checks the single setters do.
+
+A drone running a Blunux version older than 5.2 has no overlay parameters to report from boot until a client has set them. The overlay getters and setters then raise [`RequestFailed`][blueye.sdk.connection.RequestFailed]. Connect the Blueye app once, or send a full `blueye.protocol.OverlayParameters` with `set_parameters`, which does not read from the drone first.
 
 Title, subtitle and date format take up to 63 ASCII characters. Longer text is cut to 63 characters and sent with a `RuntimeWarning`. Non-ASCII text, a value of the wrong type or one out of range is not sent: the setter warns with a `RuntimeWarning` and leaves the setting unchanged.
 

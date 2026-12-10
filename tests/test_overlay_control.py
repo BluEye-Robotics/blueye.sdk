@@ -78,8 +78,9 @@ class TestOverlay:
 
     def test_distance_enabled(self, mocked_drone):
         mocked_drone.camera.overlay.enable_distance(True)
-        assert mocked_drone.camera.overlay.is_distance_enabled()
         mocked_drone._req_rep_client.set_overlay_parameters.assert_called_once()
+        sent = mocked_drone._req_rep_client.set_overlay_parameters.call_args.args[0]
+        assert sent.distance_enabled is True
 
     def test_get_distance_enabled(self, mocked_drone):
         assert mocked_drone.camera.overlay.is_distance_enabled() is False
@@ -89,13 +90,15 @@ class TestOverlay:
 
     def test_enable_altitude(self, mocked_drone: Drone):
         mocked_drone.camera.overlay.enable_altitude(True)
-        assert mocked_drone.camera.overlay.is_altitude_enabled()
         mocked_drone._req_rep_client.set_overlay_parameters.assert_called_once()
+        sent = mocked_drone._req_rep_client.set_overlay_parameters.call_args.args[0]
+        assert sent.altitude_enabled is True
 
     def test_enable_thickness(self, mocked_drone: Drone):
         mocked_drone.camera.overlay.enable_thickness(True)
-        assert mocked_drone.camera.overlay.is_thickness_enabled()
         mocked_drone._req_rep_client.set_overlay_parameters.assert_called_once()
+        sent = mocked_drone._req_rep_client.set_overlay_parameters.call_args.args[0]
+        assert sent.thickness_enabled is True
 
     def test_get_thickness_state(self, mocked_drone: Drone):
         assert mocked_drone.camera.overlay.is_thickness_enabled() is False
@@ -120,8 +123,9 @@ class TestOverlay:
 
     def test_enable_drone_location(self, mocked_drone: Drone):
         mocked_drone.camera.overlay.enable_drone_location(True)
-        assert mocked_drone.camera.overlay.is_drone_location_enabled() is True
         mocked_drone._req_rep_client.set_overlay_parameters.assert_called_once()
+        sent = mocked_drone._req_rep_client.set_overlay_parameters.call_args.args[0]
+        assert sent.drone_location_enabled is True
 
     def test_get_shading(self, mocked_drone: Drone):
         assert mocked_drone.camera.overlay.get_shading() == 0
@@ -142,8 +146,9 @@ class TestOverlay:
 
     def test_enable_gamma_ray_measurement(self, mocked_drone: Drone):
         mocked_drone.camera.overlay.enable_gamma_ray_measurement(True)
-        assert mocked_drone.camera.overlay.is_gamma_ray_measurement_enabled()
         mocked_drone._req_rep_client.set_overlay_parameters.assert_called_once()
+        sent = mocked_drone._req_rep_client.set_overlay_parameters.call_args.args[0]
+        assert sent.medusa_enabled is True
 
     def test_set_timezone_offset(self, mocked_drone: Drone):
         mocked_drone.camera.overlay.set_timezone_offset(120)
@@ -304,3 +309,135 @@ class TestOverlayLogoControl:
 
         with pytest.raises(HTTPError):
             mocked_drone.camera.overlay.delete_logo()
+
+
+def _sent_overlays(drone: Drone) -> list:
+    """Every OverlayParameters the drone object has sent, oldest first."""
+    return [call.args[0] for call in drone._req_rep_client.set_overlay_parameters.call_args_list]
+
+
+class TestOverlayParameterSet:
+    """The overlay setters send every overlay parameter, so what they fill the rest in from
+    decides whether they undo other changes."""
+
+    @pytest.fixture
+    def clock(self, mocker):
+        """The clock the overlay measures the time since its last write with."""
+        clock = mocker.patch("blueye.sdk.camera.time.monotonic")
+        clock.return_value = 1000.0
+        return clock
+
+    def test_setter_keeps_a_change_made_by_another_client(self, mocked_drone: Drone, clock):
+        overlay = mocked_drone.camera.overlay
+        client = mocked_drone._req_rep_client
+        assert overlay.get_title() == ""
+
+        # The Blueye app sets a title after this object last read the parameters
+        client.get_overlay_parameters.return_value = bp.OverlayParameters(title="From the app")
+        overlay.enable_depth(True)
+
+        sent = _sent_overlays(mocked_drone)[-1]
+        assert sent.title == "From the app"
+        assert sent.depth_enabled is True
+
+    def test_setter_reads_again_once_the_drone_has_had_time_to_report(
+        self, mocked_drone: Drone, clock
+    ):
+        overlay = mocked_drone.camera.overlay
+        client = mocked_drone._req_rep_client
+        overlay.enable_depth(True)
+
+        client.get_overlay_parameters.return_value = bp.OverlayParameters(
+            depth_enabled=True, title="From the app"
+        )
+        clock.return_value += overlay._SETTLE_TIME
+        overlay.enable_heading(True)
+
+        sent = _sent_overlays(mocked_drone)[-1]
+        assert sent.title == "From the app"
+        assert sent.depth_enabled is True
+        assert sent.heading_enabled is True
+        assert client.get_overlay_parameters.call_count == 2
+
+    def test_setters_in_a_row_do_not_undo_each_other(self, mocked_drone: Drone, clock):
+        """The drone still reports the old state right after a write. The mocked drone never
+        reports the changes at all, and the second and third setter must send them anyway."""
+        overlay = mocked_drone.camera.overlay
+        overlay.enable_depth(True)
+        clock.return_value += 0.001
+        overlay.set_title("Pier inspection")
+        # A getter in between refreshes the report and must not change what is sent
+        assert overlay.is_depth_enabled() is False
+        clock.return_value += 0.001
+        overlay.enable_heading(True)
+
+        sent = _sent_overlays(mocked_drone)[-1]
+        assert sent.depth_enabled is True
+        assert sent.title == "Pier inspection"
+        assert sent.heading_enabled is True
+
+    def test_failed_setter_is_not_built_on(self, mocked_drone: Drone, clock):
+        overlay = mocked_drone.camera.overlay
+        client = mocked_drone._req_rep_client
+        client.set_overlay_parameters.side_effect = bp.exceptions.ResponseTimeout("no reply")
+        with pytest.raises(bp.exceptions.ResponseTimeout):
+            overlay.enable_depth(True)
+
+        client.set_overlay_parameters.side_effect = None
+        overlay.enable_heading(True)
+
+        assert _sent_overlays(mocked_drone)[-1].depth_enabled is False
+
+    def test_is_date_enabled_asks_the_drone_every_time(self, mocked_drone: Drone):
+        overlay = mocked_drone.camera.overlay
+        client = mocked_drone._req_rep_client
+        assert overlay.is_date_enabled() is False
+
+        client.get_overlay_parameters.return_value = bp.OverlayParameters(date_enabled=True)
+
+        assert overlay.is_date_enabled() is True
+
+    def test_get_parameters_returns_a_copy_of_the_report(self, mocked_drone: Drone):
+        overlay = mocked_drone.camera.overlay
+        parameters = overlay.get_parameters()
+        assert parameters.timezone_offset == 60
+
+        parameters.timezone_offset = 120
+
+        assert overlay.get_parameters().timezone_offset == 60
+
+    def test_set_parameters_sends_the_set_and_later_setters_build_on_it(
+        self, mocked_drone: Drone, clock
+    ):
+        overlay = mocked_drone.camera.overlay
+        parameters = bp.OverlayParameters(depth_enabled=True, title="Pier inspection")
+
+        overlay.set_parameters(parameters)
+        # Changing the message afterwards does not change what the next setter builds on
+        parameters.title = "Changed afterwards"
+        overlay.enable_heading(True)
+
+        _, second = _sent_overlays(mocked_drone)
+        assert second == bp.OverlayParameters(
+            depth_enabled=True, heading_enabled=True, title="Pier inspection"
+        )
+        mocked_drone._req_rep_client.get_overlay_parameters.assert_not_called()
+
+    def test_drone_without_overlay_parameters_raises_and_sends_nothing(self, mocked_drone: Drone):
+        """A drone older than Blunux 5.2 answers with its error reply until a client has set
+        the overlay. Sending a set built on defaults would wipe the title, units and formats."""
+        from blueye.sdk.connection import RequestFailed
+
+        overlay = mocked_drone.camera.overlay
+        client = mocked_drone._req_rep_client
+        client.get_overlay_parameters.side_effect = RequestFailed("empty error reply")
+
+        with pytest.raises(RequestFailed):
+            overlay.is_depth_enabled()
+        with pytest.raises(RequestFailed):
+            overlay.enable_depth(True)
+        client.set_overlay_parameters.assert_not_called()
+
+        # A full set does not need the drone's report
+        overlay.set_parameters(bp.OverlayParameters(depth_enabled=True))
+        client.set_overlay_parameters.assert_called_once()

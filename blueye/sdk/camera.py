@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 import urllib.parse
 import warnings
 from typing import TYPE_CHECKING, Optional, Tuple, Union
@@ -176,7 +177,27 @@ class Tilt:
 
 
 class Overlay:
-    """Control the overlay on videos and pictures."""
+    """Control the overlay on videos and pictures.
+
+    The drone does not store the overlay parameters. They start from the drone's defaults at
+    every boot, so a script that needs a certain overlay has to set it after connecting.
+
+    The drone takes the overlay parameters as one full set. Each setter reads the set from the
+    drone, changes its own parameter and sends the set back, so a change made by another
+    client, such as the Blueye app, is kept. The drone takes a moment to report a change (about
+    0.01 s on an X3), so a setter called within a second of the previous one from this object
+    skips the read and builds on what that one sent. To set several parameters in one request,
+    use [`get_parameters`][blueye.sdk.camera.Overlay.get_parameters] and
+    [`set_parameters`][blueye.sdk.camera.Overlay.set_parameters].
+
+    A drone running a Blunux version older than 5.2 has no overlay parameters to report from
+    boot until a client has set them. The getters and setters then raise
+    [`RequestFailed`][blueye.sdk.connection.RequestFailed]. Connecting the Blueye app sets
+    them. `set_parameters` does not read from the drone first, so it can send a full set.
+    """
+
+    # Seconds after a write in which the drone's report may still show the state from before it
+    _SETTLE_TIME = 1.0
 
     def __init__(self, parent_drone: Drone):
         """Initialize the Overlay class.
@@ -185,11 +206,65 @@ class Overlay:
             parent_drone (Drone): The parent drone instance.
         """
         self._parent_drone = parent_drone
+        # The parameters as the drone last reported them, refreshed by every getter
         self._overlay_parametres = None
+        # The parameters last sent from this object and when, see _send_parameters()
+        self._sent_parameters: Optional[blueye.protocol.OverlayParameters] = None
+        self._sent_at = 0.0
 
     def _update_overlay_parameters(self):
         """Update the overlay parameters from the drone."""
         self._overlay_parametres = self._parent_drone._req_rep_client.get_overlay_parameters()
+
+    def get_parameters(self) -> blueye.protocol.OverlayParameters:
+        """Get all the overlay parameters as the drone reports them.
+
+        Raises:
+            blueye.sdk.connection.RequestFailed: If the drone has no overlay parameters to
+                report, which happens on Blunux versions older than 5.2 from boot until a
+                client has set them.
+
+        Returns:
+            The overlay parameters. Changing the returned message does not change the drone,
+            pass it to [`set_parameters`][blueye.sdk.camera.Overlay.set_parameters] for that.
+        """
+        self._update_overlay_parameters()
+        return blueye.protocol.OverlayParameters(self._overlay_parametres)
+
+    def set_parameters(self, parameters: blueye.protocol.OverlayParameters):
+        """Set all the overlay parameters in one request.
+
+        The drone applies every field of the message, also the ones left at their default
+        value. The values are sent as they are, without the checks the single setters do.
+
+        Args:
+            parameters (blueye.protocol.OverlayParameters): The full set of overlay parameters,
+                such as the one from
+                [`get_parameters`][blueye.sdk.camera.Overlay.get_parameters] with some fields
+                changed.
+        """
+        self._parent_drone._req_rep_client.set_overlay_parameters(parameters)
+        self._sent_parameters = blueye.protocol.OverlayParameters(parameters)
+        self._sent_at = time.monotonic()
+
+    def _send_parameters(self, **fields):
+        """Change the given fields of the overlay parameters and send the full set.
+
+        The set comes from the drone, so that changes made by other clients are kept. Right
+        after a write from this object the drone can still report the state from before it, and
+        sending that back would undo the write, so within the settle time the set that was last
+        sent is used.
+        """
+        if (
+            self._sent_parameters is not None
+            and time.monotonic() - self._sent_at < self._SETTLE_TIME
+        ):
+            parameters = blueye.protocol.OverlayParameters(self._sent_parameters)
+        else:
+            parameters = self.get_parameters()
+        for field, value in fields.items():
+            setattr(parameters, field, value)
+        self.set_parameters(parameters)
 
     def is_temperature_enabled(self) -> bool:
         """Get the state of the temperature overlay.
@@ -206,10 +281,7 @@ class Overlay:
         Args:
             enable_temperature (bool): True to enable the temperature overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.temperature_enabled = enable_temperature
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(temperature_enabled=enable_temperature)
 
     temperature_enabled = deprecated_property("is_temperature_enabled", "enable_temperature")
 
@@ -228,10 +300,7 @@ class Overlay:
         Args:
             enable_depth (bool): True to enable the depth overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.depth_enabled = enable_depth
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(depth_enabled=enable_depth)
 
     depth_enabled = deprecated_property("is_depth_enabled", "enable_depth")
 
@@ -250,10 +319,7 @@ class Overlay:
         Args:
             enable_heading (bool): True to enable the heading overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.heading_enabled = enable_heading
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(heading_enabled=enable_heading)
 
     heading_enabled = deprecated_property("is_heading_enabled", "enable_heading")
 
@@ -272,10 +338,7 @@ class Overlay:
         Args:
             enable_tilt (bool): True to enable the tilt overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.tilt_enabled = enable_tilt
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(tilt_enabled=enable_tilt)
 
     tilt_enabled = deprecated_property("is_tilt_enabled", "enable_tilt")
 
@@ -285,8 +348,7 @@ class Overlay:
         Returns:
             The current state of the date overlay.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
+        self._update_overlay_parameters()
         return self._overlay_parametres.date_enabled
 
     def enable_date(self, enable_date: bool):
@@ -295,10 +357,7 @@ class Overlay:
         Args:
             enable_date (bool): True to enable the date overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.date_enabled = enable_date
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(date_enabled=enable_date)
 
     date_enabled = deprecated_property("is_date_enabled", "enable_date")
 
@@ -323,10 +382,7 @@ class Overlay:
         if not isinstance(logo_type, blueye.protocol.LogoType):
             warnings.warn("Invalid logo type, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.logo_type = logo_type
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(logo_type=logo_type)
 
     logo = deprecated_property("get_logo", "set_logo")
 
@@ -351,10 +407,7 @@ class Overlay:
         if not isinstance(unit, blueye.protocol.DepthUnit):
             warnings.warn("Invalid depth unit, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.depth_unit = unit
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(depth_unit=unit)
 
     depth_unit = deprecated_property("get_depth_unit", "set_depth_unit")
 
@@ -379,10 +432,7 @@ class Overlay:
         if not isinstance(unit, blueye.protocol.TemperatureUnit):
             warnings.warn("Invalid temperature unit, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.temperature_unit = unit
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(temperature_unit=unit)
 
     temperature_unit = deprecated_property("get_temperature_unit", "set_temperature_unit")
 
@@ -401,10 +451,7 @@ class Overlay:
         Args:
             enable_cp_probe (bool): True to enable the CP probe overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.cp_probe_enabled = enable_cp_probe
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(cp_probe_enabled=enable_cp_probe)
 
     cp_probe_enabled = deprecated_property("is_cp_probe_enabled", "enable_cp_probe")
 
@@ -423,10 +470,7 @@ class Overlay:
         Args:
             enable_distance (bool): True to enable the distance overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.distance_enabled = enable_distance
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(distance_enabled=enable_distance)
 
     distance_enabled = deprecated_property("is_distance_enabled", "enable_distance")
 
@@ -445,10 +489,7 @@ class Overlay:
         Args:
             enable_altitude (bool): True to enable the altitude overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.altitude_enabled = enable_altitude
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(altitude_enabled=enable_altitude)
 
     altitude_enabled = deprecated_property("is_altitude_enabled", "enable_altitude")
 
@@ -467,10 +508,7 @@ class Overlay:
         Args:
             enable_thickness (bool): True to enable the thickness overlay, False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.thickness_enabled = enable_thickness
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(thickness_enabled=enable_thickness)
 
     thickness_enabled = deprecated_property("is_thickness_enabled", "enable_thickness")
 
@@ -495,10 +533,7 @@ class Overlay:
         if not isinstance(unit, blueye.protocol.ThicknessUnit):
             warnings.warn("Invalid thickness unit, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.thickness_unit = unit
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(thickness_unit=unit)
 
     thickness_unit = deprecated_property("get_thickness_unit", "set_thickness_unit")
 
@@ -518,10 +553,7 @@ class Overlay:
             enable_drone_location (bool): True to enable the drone location overlay,
                                           False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.drone_location_enabled = enable_drone_location
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(drone_location_enabled=enable_drone_location)
 
     drone_location_enabled = deprecated_property(
         "is_drone_location_enabled", "enable_drone_location"
@@ -549,10 +581,7 @@ class Overlay:
         if intensity < 0.0 or intensity > 1.0:
             warnings.warn("Invalid shading intensity, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.shading = intensity
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(shading=intensity)
 
     shading = deprecated_property("get_shading", "set_shading")
 
@@ -572,10 +601,7 @@ class Overlay:
             enable_gamma_ray_measurement (bool): True to enable the gamma-ray measurement overlay,
                                                  False to disable it.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.medusa_enabled = enable_gamma_ray_measurement
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(medusa_enabled=enable_gamma_ray_measurement)
 
     gamma_ray_measurement_enabled = deprecated_property(
         "is_gamma_ray_measurement_enabled", "enable_gamma_ray_measurement"
@@ -598,10 +624,7 @@ class Overlay:
         Args:
             offset (int): The timezone offset to set.
         """
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.timezone_offset = offset
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(timezone_offset=offset)
 
     timezone_offset = deprecated_property("get_timezone_offset", "set_timezone_offset")
 
@@ -628,10 +651,7 @@ class Overlay:
         if width < 0:
             warnings.warn("Invalid margin width, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.margin_width = width
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(margin_width=width)
 
     margin_width = deprecated_property("get_margin_width", "set_margin_width")
 
@@ -658,10 +678,7 @@ class Overlay:
         if height < 0:
             warnings.warn("Invalid margin height, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.margin_height = height
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(margin_height=height)
 
     margin_height = deprecated_property("get_margin_height", "set_margin_height")
 
@@ -688,10 +705,7 @@ class Overlay:
         if not isinstance(size, blueye.protocol.FontSize):
             warnings.warn("Invalid font size, ignoring", RuntimeWarning)
         else:
-            if self._overlay_parametres is None:
-                self._update_overlay_parameters()
-            self._overlay_parametres.font_size = size
-            self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+            self._send_parameters(font_size=size)
 
     font_size = deprecated_property("get_font_size", "set_font_size")
 
@@ -727,10 +741,7 @@ class Overlay:
         except UnicodeEncodeError:
             warnings.warn("Title can only contain ASCII characters, ignoring", RuntimeWarning)
             return
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.title = new_title
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(title=new_title)
 
     title = deprecated_property("get_title", "set_title")
 
@@ -767,10 +778,7 @@ class Overlay:
         except UnicodeEncodeError:
             warnings.warn("Subtitle can only contain ASCII characters, ignoring", RuntimeWarning)
             return
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.subtitle = new_subtitle
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(subtitle=new_subtitle)
 
     subtitle = deprecated_property("get_subtitle", "set_subtitle")
 
@@ -811,10 +819,7 @@ class Overlay:
                 "Date format string can only contain ASCII characters, ignoring", RuntimeWarning
             )
             return
-        if self._overlay_parametres is None:
-            self._update_overlay_parameters()
-        self._overlay_parametres.date_format = format_str
-        self._parent_drone._req_rep_client.set_overlay_parameters(self._overlay_parametres)
+        self._send_parameters(date_format=format_str)
 
     date_format = deprecated_property("get_date_format", "set_date_format")
 
