@@ -77,6 +77,8 @@ The auto modes are enabled with the `enable_*` methods on [`motion`][blueye.sdk.
 | Station keeping | A valid position from a DVL or the drone's own Blueye GNSS. Topside positioning (UGPS, USBL, NMEA input) does not count. | Released after 3 seconds without a valid position. |
 | Weather vaning | The same as station keeping, which it turns on. | As for station keeping. |
 
+[`get_reference`][blueye.sdk.motion.Motion.get_reference] returns the depth, altitude and heading the auto modes hold, and [`get_controller_health`][blueye.sdk.motion.Motion.get_controller_health] how far the drone is from the depth and the heading. During a mission the drone's mission autopilot steers instead, see [Mission planning](../mission-planning.md#following-and-overriding-the-autopilot).
+
 With auto depth or auto altitude on, the heave setpoint asks for a vertical speed instead of a force, and 0 holds the depth or altitude. With auto heading on, the yaw setpoint asks for a turn rate, and 0 holds the heading.
 
 The position sensors and their validity are listed in `PositionEstimateTel.position_estimate.navigation_sensors`, and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid. See [Navigation sensors](../peripherals.md#navigation-sensors) for which guest-port devices provide what.
