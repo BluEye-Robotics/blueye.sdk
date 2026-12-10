@@ -989,6 +989,33 @@
   
   
     <li class="md-nav__item">
+      <a href="../../../../blunux-versions/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Blunux versions
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+    
+    
+  
+  
+  
+  
+    <li class="md-nav__item">
       <a href="../../../../drone-info/" class="md-nav__link">
         
   
@@ -1269,10 +1296,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21" checked>
         
           
-          <label class="md-nav__link" for="__nav_20" id="__nav_20_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21" id="__nav_21_label" tabindex="0">
             
   
   
@@ -1290,8 +1317,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_20_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_20">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_21_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_21">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1514,6 +1541,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;JETSON_MODELS
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blueye.sdk.constants.MINIMUM_BLUNUX_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;MINIMUM_BLUNUX_VERSION
       
     </span>
   </a>
@@ -1756,10 +1794,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_20_13" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_21_13" >
         
           
-          <label class="md-nav__link" for="__nav_20_13" id="__nav_20_13_label" tabindex="0">
+          <label class="md-nav__link" for="__nav_21_13" id="__nav_21_13_label" tabindex="0">
             
   
   
@@ -1777,8 +1815,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_20_13_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_20_13">
+        <nav class="md-nav" data-md-level="2" aria-labelledby="__nav_21_13_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_21_13">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -2069,6 +2107,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#blueye.sdk.constants.MINIMUM_BLUNUX_VERSION" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-attribute"></code>&nbsp;MINIMUM_BLUNUX_VERSION
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#blueye.sdk.constants.WaterDensities" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2232,6 +2281,33 @@ them. Messages from peripherals are also only published while the peripheral is 
 <p>These models have the 4K camera, which differs from the camera in the older models in the
 controls it offers (no hue control, 60 fps support, main camera calibration published in
 <code>DroneInfoTel</code>). <code>MODEL_NEXT</code> was a retired prototype and is not included.</p>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-attribute">
+
+
+
+<h3 id="blueye.sdk.constants.MINIMUM_BLUNUX_VERSION" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-attribute"></code>            <span class="doc doc-object-name doc-attribute-name">MINIMUM_BLUNUX_VERSION</span>
+
+
+  <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-module-attribute"><code>module-attribute</code></small>
+  </span>
+
+</h3>
+<div class="doc-signature highlight"><pre><span></span><code><span class="n">MINIMUM_BLUNUX_VERSION</span> <span class="o">=</span> <span class="s1">&#39;4.2.6&#39;</span>
+</code></pre></div>
+
+    <div class="doc doc-contents ">
+
+        <p>The oldest Blunux version the SDK connects to, which is also the oldest the Blueye app accepts.</p>
+<p><a class="autorefs autorefs-internal" title="            connect" href="../drone/#blueye.sdk.drone.Drone.connect"><code>Drone.connect</code></a> raises on a drone that runs an older version.
+Features that need a newer version than this are listed in the Blunux versions page of the
+documentation.</p>
 
     </div>
 
