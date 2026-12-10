@@ -8,6 +8,8 @@ Events with severity `WARNING` or greater are printed to `sys.stderr` by default
 
 The SDK logs under the `blueye.sdk` logger and its children, one per module, such as `blueye.sdk.logs` and `blueye.sdk.connection`. Configuring `blueye.sdk` covers all of them.
 
+The drone's notifications, which carry mission progress, become log statements when the drone is connected with `log_notifications=True`. The drone sends progress at info level, so they only show with the level set to `INFO` or lower, see [Getting status updates from the mission](../mission-planning.md#getting-status-updates-from-the-mission).
+
 ## Enabling logging with lower severity
 By default, the events with severity lower than `WARNING` are muted. To enable them, you need to configure the logger to capture the logs. Here's an example of how to enable debug logs:
 
