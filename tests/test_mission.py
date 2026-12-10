@@ -64,7 +64,48 @@ example_mission_json = (
 @pytest.fixture
 def mocked_drone(mocked_drone: blueye.sdk.Drone, mocker):
     mocked_drone.telemetry = mocker.patch("blueye.sdk.drone.Telemetry")
+    # The tests feed telemetry.get with mission statuses only, see `notify` for notifications
+    mocker.patch.object(mocked_drone, "add_notification_callback", return_value="callback-id")
+    mocker.patch.object(mocked_drone, "remove_notification_callback")
     return mocked_drone
+
+
+@pytest.fixture(autouse=True)
+def no_reason_wait(mocker):
+    """Do not wait for a notification that explains a failure, the tests deliver them up front."""
+    mocker.patch("blueye.sdk.mission._REASON_WAIT", 0)
+
+
+def _status_tel(state: bp.MissionState) -> bp.MissionStatusTel:
+    return bp.MissionStatusTel(mission_status=bp.MissionStatus({"state": state}))
+
+
+READY = _status_tel(bp.MissionState.MISSION_STATE_READY)
+RUNNING = _status_tel(bp.MissionState.MISSION_STATE_RUNNING)
+INACTIVE = _status_tel(bp.MissionState.MISSION_STATE_INACTIVE)
+
+
+def _report(mocked_drone, *reports, notify_at=None, notifications=()):
+    """Make the drone report the given mission statuses in turn, and the last one from then on.
+
+    With `notify_at`, the notifications are delivered when the report with that index is read.
+    """
+    reads = iter(range(len(reports)))
+
+    def get(msg_type):
+        assert msg_type is bp.MissionStatusTel
+        index = next(reads, len(reports) - 1)
+        if index == notify_at:
+            callback = mocked_drone.add_notification_callback.call_args.args[0]
+            for notification in notifications:
+                callback(notification, None)
+        return reports[index]
+
+    mocked_drone.telemetry.get.side_effect = get
+
+
+def _notification(type_, level=bp.NotificationLevel.NOTIFICATION_LEVEL_ERROR) -> bp.Notification:
+    return bp.Notification(type_=type_, level=level)
 
 
 @pytest.fixture
@@ -254,30 +295,19 @@ def test_create_waypoint_instruction_invalid_longitude(longitude):
 
 
 def test_load_and_run_success(mocked_drone):
-    mission_status_ready = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_READY})
-    mission_status_ready_tel = bp.MissionStatusTel(mission_status=mission_status_ready)
-    mission_status_inactive = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_INACTIVE})
-    mission_status_inactive_tel = bp.MissionStatusTel(mission_status=mission_status_inactive)
-    mocked_drone.telemetry.get.side_effect = [mission_status_inactive_tel, mission_status_ready_tel]
+    _report(mocked_drone, INACTIVE, READY, RUNNING)
 
     mocked_drone.mission.load_and_run(example_mission)
 
     mocked_drone._req_rep_client.set_mission.assert_called_once_with(example_mission)
     mocked_drone._ctrl_client.run_mission.assert_called_once()
+    mocked_drone.remove_notification_callback.assert_called_once_with("callback-id")
 
 
 def test_load_and_run_aborted(mocked_drone):
-    mission_status_aborted = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_ABORTED})
-    mission_status_aborted_tel = bp.MissionStatusTel(mission_status=mission_status_aborted)
-    mission_status_inactive = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_INACTIVE})
-    mission_status_inactive_tel = bp.MissionStatusTel(mission_status=mission_status_inactive)
-    mission_status_ready = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_READY})
-    mission_status_ready_tel = bp.MissionStatusTel(mission_status=mission_status_ready)
-    mocked_drone.telemetry.get.side_effect = [
-        mission_status_aborted_tel,
-        mission_status_inactive_tel,
-        mission_status_ready_tel,
-    ]
+    _report(
+        mocked_drone, _status_tel(bp.MissionState.MISSION_STATE_ABORTED), INACTIVE, READY, RUNNING
+    )
 
     mocked_drone.mission.load_and_run(example_mission)
 
@@ -287,29 +317,26 @@ def test_load_and_run_aborted(mocked_drone):
 
 
 def test_load_and_run_timeout(mocked_drone):
-    mission_status_inactive = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_INACTIVE})
-    mission_status_inactive_tel = bp.MissionStatusTel(mission_status=mission_status_inactive)
-    mocked_drone.telemetry.get.side_effect = [mission_status_inactive_tel] * 10
+    _report(mocked_drone, INACTIVE)
 
-    with pytest.raises(TimeoutError, match="did not become ready.*MISSION_STATE_INACTIVE"):
+    with pytest.raises(TimeoutError, match=r"did not become ready.*MISSION_STATE_INACTIVE\.$"):
         mocked_drone.mission.load_and_run(example_mission, timeout=0.1)
 
     mocked_drone._req_rep_client.set_mission.assert_called_once_with(example_mission)
     mocked_drone._ctrl_client.run_mission.assert_not_called()
-
-
-def _status_tel(state: bp.MissionState) -> bp.MissionStatusTel:
-    return bp.MissionStatusTel(mission_status=bp.MissionStatus({"state": state}))
+    mocked_drone.remove_notification_callback.assert_called_once_with("callback-id")
 
 
 def test_load_and_run_waits_for_the_first_status(mocked_drone):
     # The drone publishes the mission status once a second, so right after connecting there is none
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         None,
         None,
         _status_tel(bp.MissionState.MISSION_STATE_INACTIVE),
         _status_tel(bp.MissionState.MISSION_STATE_READY),
-    ]
+        RUNNING,
+    )
 
     mocked_drone.mission.load_and_run(example_mission)
 
@@ -330,12 +357,14 @@ def test_load_and_run_raises_when_no_status_arrives(mocked_drone):
 
 
 def test_load_and_run_tolerates_a_missing_status_while_clearing(mocked_drone):
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         _status_tel(bp.MissionState.MISSION_STATE_RUNNING),
         None,
         _status_tel(bp.MissionState.MISSION_STATE_INACTIVE),
         _status_tel(bp.MissionState.MISSION_STATE_READY),
-    ]
+        RUNNING,
+    )
 
     mocked_drone.mission.load_and_run(example_mission)
 
@@ -345,11 +374,13 @@ def test_load_and_run_tolerates_a_missing_status_while_clearing(mocked_drone):
 
 
 def test_load_and_run_tolerates_a_missing_status_while_waiting_for_ready(mocked_drone):
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         _status_tel(bp.MissionState.MISSION_STATE_COMPLETED),
         None,
         _status_tel(bp.MissionState.MISSION_STATE_READY),
-    ]
+        RUNNING,
+    )
 
     mocked_drone.mission.load_and_run(example_mission)
 
@@ -368,11 +399,13 @@ def _unknown_status_tel() -> bp.MissionStatusTel:
 
 
 def test_load_and_run_clears_an_unknown_state(mocked_drone):
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         _unknown_status_tel(),
         _status_tel(bp.MissionState.MISSION_STATE_INACTIVE),
         _status_tel(bp.MissionState.MISSION_STATE_READY),
-    ]
+        RUNNING,
+    )
 
     # proto-plus warns when it hands over the unknown value
     with pytest.warns(UserWarning, match="Unrecognized MissionState"):
@@ -384,10 +417,11 @@ def test_load_and_run_clears_an_unknown_state(mocked_drone):
 
 
 def test_load_and_run_names_an_unknown_state_in_the_timeout(mocked_drone):
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         _status_tel(bp.MissionState.MISSION_STATE_INACTIVE),
         *([_unknown_status_tel()] * 10),
-    ]
+    )
 
     with pytest.warns(UserWarning, match="Unrecognized MissionState"):
         with pytest.raises(TimeoutError, match="did not become ready.*last state was 42"):
@@ -399,12 +433,14 @@ def test_load_and_run_names_an_unknown_state_in_the_timeout(mocked_drone):
 def test_load_and_run_clears_a_mission_that_failed_to_load_earlier(mocked_drone):
     # A failed load from an earlier attempt is a previous mission to clear, not an error, also
     # while the drone still reports it after the clear has been sent
-    mocked_drone.telemetry.get.side_effect = [
+    _report(
+        mocked_drone,
         _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION),
         _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION),
         _status_tel(bp.MissionState.MISSION_STATE_INACTIVE),
         _status_tel(bp.MissionState.MISSION_STATE_READY),
-    ]
+        RUNNING,
+    )
 
     mocked_drone.mission.load_and_run(example_mission)
 
@@ -413,20 +449,345 @@ def test_load_and_run_clears_a_mission_that_failed_to_load_earlier(mocked_drone)
 
 
 def test_load_and_run_failed_to_load(mocked_drone):
-    mission_status_failed = bp.MissionStatus(
-        {"state": bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION}
+    _report(
+        mocked_drone,
+        INACTIVE,
+        INACTIVE,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION),
     )
-    mission_status_failed_tel = bp.MissionStatusTel(mission_status=mission_status_failed)
-    mission_status_inactive = bp.MissionStatus({"state": bp.MissionState.MISSION_STATE_INACTIVE})
-    mission_status_inactive_tel = bp.MissionStatusTel(mission_status=mission_status_inactive)
-    mocked_drone.telemetry.get.side_effect = [
-        mission_status_inactive_tel,
-        mission_status_inactive_tel,
-        mission_status_failed_tel,
-    ]
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match=r"Failed to load the mission.*instructions\.$"):
         mocked_drone.mission.load_and_run(example_mission)
 
     mocked_drone._req_rep_client.set_mission.assert_called_once_with(example_mission)
     mocked_drone._ctrl_client.run_mission.assert_not_called()
+    mocked_drone.remove_notification_callback.assert_called_once_with("callback-id")
+
+
+def test_load_and_run_names_the_reason_for_a_failed_load(mocked_drone):
+    _report(
+        mocked_drone,
+        INACTIVE,
+        INACTIVE,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION),
+        notify_at=1,
+        notifications=[
+            _notification(
+                bp.NotificationType.NOTIFICATION_TYPE_MISSION_LOADED,
+                level=bp.NotificationLevel.NOTIFICATION_LEVEL_INFO,
+            ),
+            _notification(
+                bp.NotificationType.NOTIFICATION_TYPE_DRONE_IS_STUCK,
+                level=bp.NotificationLevel.NOTIFICATION_LEVEL_WARNING,
+            ),
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="Failed to load the mission") as raised:
+        mocked_drone.mission.load_and_run(example_mission)
+
+    # Warnings and errors are reasons, progress at info level is not
+    assert str(raised.value).endswith("The drone reported NOTIFICATION_TYPE_DRONE_IS_STUCK.")
+
+
+def test_load_and_run_raises_when_the_drone_turns_the_mission_down(mocked_drone):
+    # For a waypoint that is too far away the drone only sends a notification and stays inactive
+    _report(
+        mocked_drone,
+        INACTIVE,
+        INACTIVE,
+        notify_at=1,
+        notifications=[
+            _notification(bp.NotificationType.NOTIFICATION_TYPE_WAYPOINT_IS_TOO_FAR_AWAY)
+        ],
+    )
+
+    with pytest.raises(
+        RuntimeError, match="did not accept the mission: NOTIFICATION_TYPE_WAYPOINT_IS_TOO_FAR_AWAY"
+    ):
+        mocked_drone.mission.load_and_run(example_mission, timeout=30)
+
+    mocked_drone._ctrl_client.run_mission.assert_not_called()
+
+
+def test_load_and_run_ignores_a_rejection_once_the_mission_is_ready(mocked_drone):
+    _report(
+        mocked_drone,
+        INACTIVE,
+        READY,
+        RUNNING,
+        notify_at=1,
+        notifications=[
+            _notification(bp.NotificationType.NOTIFICATION_TYPE_WAYPOINT_IS_TOO_FAR_AWAY)
+        ],
+    )
+
+    mocked_drone.mission.load_and_run(example_mission)
+
+    mocked_drone._ctrl_client.run_mission.assert_called_once()
+
+
+def test_load_and_run_waits_for_the_reason(mocked_drone, mocker):
+    # The notification can arrive after the state it explains
+    mocker.patch("blueye.sdk.mission._REASON_WAIT", 5)
+    _report(
+        mocked_drone,
+        INACTIVE,
+        READY,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION),
+    )
+    sleep = mocker.patch("blueye.sdk.mission.time.sleep")
+
+    def notify_on_third_sleep(seconds):
+        if sleep.call_count == 3:
+            callback = mocked_drone.add_notification_callback.call_args.args[0]
+            callback(
+                _notification(bp.NotificationType.NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN),
+                None,
+            )
+
+    sleep.side_effect = notify_on_third_sleep
+
+    with pytest.raises(RuntimeError, match="NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN"):
+        mocked_drone.mission.load_and_run(example_mission)
+
+
+def test_load_and_run_keeps_waiting_when_a_warning_does_not_explain_the_failure(
+    mocked_drone, mocker
+):
+    # A warning about something else can already be collected when the start fails
+    mocker.patch("blueye.sdk.mission._REASON_WAIT", 5)
+    _report(
+        mocked_drone,
+        INACTIVE,
+        READY,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION),
+        notify_at=1,
+        notifications=[
+            _notification(bp.NotificationType.NOTIFICATION_TYPE_DVL_HIGH_TEMPERATURE_DETECTED)
+        ],
+    )
+    sleep = mocker.patch("blueye.sdk.mission.time.sleep")
+
+    def notify_on_third_sleep(seconds):
+        if sleep.call_count == 3:
+            callback = mocked_drone.add_notification_callback.call_args.args[0]
+            callback(
+                _notification(bp.NotificationType.NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN),
+                None,
+            )
+
+    sleep.side_effect = notify_on_third_sleep
+
+    with pytest.raises(RuntimeError, match="NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN"):
+        mocked_drone.mission.load_and_run(example_mission)
+
+
+def test_load_and_run_stops_waiting_when_the_drone_says_the_load_failed(mocked_drone, mocker):
+    # The notification about a failed load comes at info level. It ends the wait for a reason
+    # and is not named, since it repeats the state.
+    mocker.patch("blueye.sdk.mission._REASON_WAIT", 5)
+    _report(
+        mocked_drone,
+        INACTIVE,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION),
+        notifications=[
+            _notification(
+                bp.NotificationType.NOTIFICATION_TYPE_FAILED_TO_LOAD_MISSION,
+                level=bp.NotificationLevel.NOTIFICATION_LEVEL_INFO,
+            )
+        ],
+        notify_at=1,
+    )
+    sleep = mocker.patch("blueye.sdk.mission.time.sleep")
+
+    with pytest.raises(RuntimeError) as error:
+        mocked_drone.mission.load_and_run(example_mission)
+
+    assert "The drone reported" not in str(error.value)
+    sleep.assert_not_called()
+
+
+def test_load_and_run_names_a_notification_value(mocked_drone):
+    _report(
+        mocked_drone,
+        INACTIVE,
+        READY,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION),
+    )
+
+    def add(callback):
+        callback(_notification(bp.NotificationType.NOTIFICATION_TYPE_DRONE_IS_STUCK), 2.5)
+        return "callback-id"
+
+    mocked_drone.add_notification_callback.side_effect = add
+
+    with pytest.raises(RuntimeError, match=r"NOTIFICATION_TYPE_DRONE_IS_STUCK \(2\.5\)\.$"):
+        mocked_drone.mission.load_and_run(example_mission)
+
+
+def test_load_and_run_failed_to_start(mocked_drone):
+    _report(
+        mocked_drone,
+        INACTIVE,
+        READY,
+        READY,
+        _status_tel(bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION),
+        notify_at=2,
+        notifications=[
+            _notification(bp.NotificationType.NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN)
+        ],
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="could not start the mission. The drone reported "
+        "NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN",
+    ):
+        mocked_drone.mission.load_and_run(example_mission)
+
+    mocked_drone._ctrl_client.run_mission.assert_called_once()
+    mocked_drone.remove_notification_callback.assert_called_once_with("callback-id")
+
+
+def test_load_and_run_raises_when_the_mission_does_not_start(mocked_drone):
+    _report(mocked_drone, INACTIVE, READY)
+
+    with pytest.raises(TimeoutError, match="did not become running.*MISSION_STATE_READY"):
+        mocked_drone.mission.load_and_run(example_mission, timeout=0.1)
+
+    mocked_drone._ctrl_client.run_mission.assert_called_once()
+
+
+def test_load_and_run_raises_when_the_mission_is_cleared_before_it_starts(mocked_drone):
+    _report(mocked_drone, INACTIVE, READY, INACTIVE)
+
+    with pytest.raises(RuntimeError, match="cleared before it started"):
+        mocked_drone.mission.load_and_run(example_mission)
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        bp.MissionState.MISSION_STATE_RUNNING,
+        bp.MissionState.MISSION_STATE_PAUSED,
+        bp.MissionState.MISSION_STATE_COMPLETED,
+        bp.MissionState.MISSION_STATE_ABORTED,
+    ],
+)
+def test_load_and_run_returns_once_the_mission_has_started(mocked_drone, state):
+    # A short mission can have completed before its first status as running is read
+    _report(mocked_drone, INACTIVE, READY, READY, _status_tel(state))
+
+    mocked_drone.mission.load_and_run(example_mission)
+
+    mocked_drone._ctrl_client.run_mission.assert_called_once()
+
+
+def test_wait_until_done_returns_the_end_state(mocked_drone):
+    _report(
+        mocked_drone,
+        None,
+        RUNNING,
+        _status_tel(bp.MissionState.MISSION_STATE_PAUSED),
+        RUNNING,
+        _status_tel(bp.MissionState.MISSION_STATE_ABORTED),
+    )
+
+    state = mocked_drone.mission.wait_until_done(poll_interval=0)
+
+    assert state == bp.MissionState.MISSION_STATE_ABORTED
+    assert mocked_drone.telemetry.get.call_count == 5
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        bp.MissionState.MISSION_STATE_COMPLETED,
+        bp.MissionState.MISSION_STATE_ABORTED,
+        bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION,
+        bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION,
+        bp.MissionState.MISSION_STATE_INACTIVE,
+    ],
+)
+def test_wait_until_done_end_states(mocked_drone, state):
+    _report(mocked_drone, _status_tel(state))
+
+    assert mocked_drone.mission.wait_until_done(timeout=1) == state
+
+
+def test_wait_until_done_times_out(mocked_drone):
+    _report(mocked_drone, RUNNING)
+
+    with pytest.raises(TimeoutError, match="did not end within 0.1 s.*MISSION_STATE_RUNNING"):
+        mocked_drone.mission.wait_until_done(timeout=0.1)
+
+
+def test_wait_until_done_times_out_without_a_status(mocked_drone):
+    mocked_drone.telemetry.get.return_value = None
+
+    with pytest.raises(TimeoutError, match="last state was not reported"):
+        mocked_drone.mission.wait_until_done(timeout=0.1)
+
+
+def test_wait_until_done_waits_on_an_unknown_state(mocked_drone):
+    _report(
+        mocked_drone, _unknown_status_tel(), _status_tel(bp.MissionState.MISSION_STATE_COMPLETED)
+    )
+
+    with pytest.warns(UserWarning, match="Unrecognized MissionState"):
+        state = mocked_drone.mission.wait_until_done(poll_interval=0)
+
+    assert state == bp.MissionState.MISSION_STATE_COMPLETED
+
+
+def _waypoint(name, latitude, longitude):
+    return blueye.sdk.mission.create_waypoint_instruction(name, latitude, longitude)
+
+
+def test_distance_between_two_positions():
+    # One minute of latitude is one nautical mile
+    a = bp.LatLongPosition(latitude=63.0, longitude=10.0)
+    b = bp.LatLongPosition(latitude=63.0 + 1 / 60, longitude=10.0)
+
+    assert blueye.sdk.mission._distance(a, b) == pytest.approx(1852, abs=2)
+    assert blueye.sdk.mission._distance(a, a) == 0
+
+
+def test_prepare_new_mission_accepts_legs_up_to_the_limit():
+    # 0.0026 degrees of latitude is 289 m
+    blueye.sdk.mission.prepare_new_mission(
+        [
+            _waypoint("A", 63.4400, 10.4),
+            _waypoint("B", 63.4426, 10.4),
+            _waypoint("A", 63.4400, 10.4),
+        ]
+    )
+
+
+def test_prepare_new_mission_rejects_a_leg_that_is_too_long():
+    # 0.0028 degrees of latitude is 311 m
+    with pytest.raises(
+        ValueError, match='"B" \\(instruction 2\\) is 311 m from waypoint "A" \\(instruction 1\\)'
+    ):
+        blueye.sdk.mission.prepare_new_mission(
+            [_waypoint("A", 63.4400, 10.4), _waypoint("B", 63.4428, 10.4)]
+        )
+
+
+def test_prepare_new_mission_measures_a_leg_across_other_instructions():
+    with pytest.raises(ValueError, match="instruction 4.*instruction 1.*at most 300 m"):
+        blueye.sdk.mission.prepare_new_mission(
+            [_waypoint("A", 63.4400, 10.4), wait, tilt_camera_top, _waypoint("B", 63.4428, 10.4)]
+        )
+
+
+def test_prepare_new_mission_measures_each_leg_on_its_own():
+    # 250 m per leg and 500 m from the first waypoint to the last
+    blueye.sdk.mission.prepare_new_mission(
+        [
+            _waypoint("A", 63.44000, 10.4),
+            _waypoint("B", 63.44225, 10.4),
+            _waypoint("C", 63.44450, 10.4),
+        ]
+    )

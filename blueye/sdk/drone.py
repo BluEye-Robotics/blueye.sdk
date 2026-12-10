@@ -2,14 +2,16 @@
 from __future__ import annotations
 
 import atexit
+import collections
 import logging
 import time
 import weakref
-from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional
+from datetime import datetime, timedelta
+from typing import Any, Callable, Dict, Iterable, List, Optional
 
 import blueye.protocol
 import google.protobuf.any_pb2
+import google.protobuf.empty_pb2
 import proto
 import requests
 from packaging import version
@@ -45,6 +47,7 @@ from .logs import LegacyLogs, Logs
 from .mission import Mission
 from .motion import Motion
 from .utils import (
+    UnknownMessageTypeError,
     deprecated_property,
     describe_enum,
     deserialize_any_to_message,
@@ -123,6 +126,12 @@ class _NoConnectionClient:
 
         return method
 
+
+# How many notifications a notification callback remembers to recognise the drone's repeats
+_NOTIFICATIONS_REMEMBERED = 256
+
+# Seconds a notification callback holds notifications back while it waits for the drone's clock
+_DRONE_TIME_WAIT = 3.0
 
 _EVENT_DRIVEN_TELEMETRY_NAMES = frozenset(message_type_name(msg) for msg in EVENT_DRIVEN_TELEMETRY)
 
@@ -626,10 +635,27 @@ class Drone:
             self._generic_servo_tel = {}
 
     @staticmethod
+    def _notification_value(notification: blueye.protocol.Notification) -> Any:
+        """The decoded payload of a notification, see `add_notification_callback`."""
+        payload: google.protobuf.any_pb2.Any = notification.value
+        if payload.type_url == "":
+            return None
+        try:
+            _, unpacked_msg = deserialize_any_to_message(payload)
+        except UnknownMessageTypeError:
+            # A payload type from a drone newer than blueye.protocol
+            return None
+        if isinstance(unpacked_msg, google.protobuf.empty_pb2.Empty):
+            return None
+        if is_scalar_type(unpacked_msg):
+            return unpacked_msg.value
+        return unpacked_msg
+
+    @staticmethod
     def notification_callback(msg_type: str, msg: blueye.protocol.NotificationTel, drone: Drone):
+        """Log a notification, the telemetry callback behind `log_notifications=True`."""
         level = msg.notification.level
         notification_type = msg.notification.type_
-        notification_msg: google.protobuf.any_pb2.Any = msg.notification.value
 
         # Ignore repeated notifications
         if drone._last_notification_timestamp == msg.notification.timestamp:
@@ -640,12 +666,9 @@ class Drone:
         # A drone running a newer Blunux than blueye.protocol can send a notification type this
         # build does not know; proto-plus hands those over as a plain int without a `name`.
         log_msg = f"{msg.notification.timestamp.astimezone()} - {describe_enum(notification_type)}"
-        if notification_msg.type_url != "":
-            _, unpacked_msg = deserialize_any_to_message(notification_msg)
-            if is_scalar_type(unpacked_msg):
-                log_msg += f": {unpacked_msg.value}"
-            else:
-                log_msg += f": {unpacked_msg}"
+        value = Drone._notification_value(msg.notification)
+        if value is not None:
+            log_msg += f": {value}"
 
         if level == blueye.protocol.NotificationLevel.NOTIFICATION_LEVEL_ERROR:
             logger.error(log_msg)
@@ -655,6 +678,113 @@ class Drone:
             logger.info(log_msg)
         else:
             logger.debug(log_msg)
+
+    def add_notification_callback(
+        self,
+        callback: Callable[[blueye.protocol.Notification, Any], None],
+        types: Optional[Iterable[blueye.protocol.NotificationType | int]] = None,
+        levels: Optional[Iterable[blueye.protocol.NotificationLevel | int]] = None,
+    ) -> str:
+        """Call a function for each new notification from the drone.
+
+        The drone sends a notification when something happens that a pilot should know about: a
+        mission was loaded, a waypoint was reached, a waypoint is too far away, the drone is
+        stuck. It publishes them in [`NotificationTel`][blueye.protocol.types.telemetry.NotificationTel]
+        once a second and repeats a notification until the next one is due, so this method drops
+        the repeats and calls the callback once per notification. Notifications the drone made
+        before the callback was added are dropped as well. Their timestamp is compared with the
+        drone's clock, which the drone reports once a second, so the first notifications after
+        the callback was added are held for up to a second.
+
+        Notifications can arrive seconds after the event, and later still when the drone has
+        made several at once. Do not rely on one arriving before a state change it explains.
+
+        Args:
+            callback: Called with the
+                [`Notification`][blueye.protocol.types.message_formats.Notification] and its
+                decoded value. The value is `None` when the notification carries none, a Python
+                value for the wrapper types (a `float` for a `FloatValue`), and the message
+                itself for `blueye.protocol` messages. It is also `None` for a payload type the
+                installed `blueye.protocol` does not know; `notification.value` still holds
+                the undecoded payload. `notification.type_` and `notification.level` are plain
+                `int`s when a newer drone sends a value the installed `blueye.protocol` does not
+                know. The callback runs on the telemetry thread, so it should return quickly.
+                An exception it raises is logged and otherwise ignored.
+            types: Only call the callback for these notification types. `None` means every type.
+            levels: Only call the callback for these notification levels. `None` means every
+                level.
+
+        Returns:
+            An id for [`remove_notification_callback`][blueye.sdk.drone.Drone.remove_notification_callback].
+            The callback is also gone after a disconnect.
+        """
+        wanted_types = None if types is None else frozenset(types)
+        wanted_levels = None if levels is None else frozenset(levels)
+        added = time.monotonic()
+        seen: collections.OrderedDict = collections.OrderedDict()
+        # The drone can still be publishing notifications from before the caller asked. Its own
+        # clock tells them apart, since that is the clock the notifications are stamped with.
+        # The time the callback was added is known in that clock once the next DroneTimeTel
+        # arrives, which the drone sends once a second. Notifications wait for it.
+        waiting: Optional[List[blueye.protocol.Notification]] = []
+        added_at: List[Optional[datetime]] = [None]
+
+        def deliver(notification: blueye.protocol.Notification):
+            if (
+                added_at[0] is not None
+                and notification.timestamp is not None
+                and notification.timestamp < added_at[0]
+            ):
+                return
+            if wanted_types is not None and notification.type_ not in wanted_types:
+                return
+            if wanted_levels is not None and notification.level not in wanted_levels:
+                return
+            try:
+                callback(notification, Drone._notification_value(notification))
+            except Exception:
+                # One failing call must not cost the notifications delivered along with it
+                logger.exception("A notification callback raised an exception")
+
+        def stop_waiting():
+            nonlocal waiting
+            held, waiting = waiting, None
+            for notification in held:
+                deliver(notification)
+
+        def dispatch(msg_type: str, msg: proto.message.Message):
+            if isinstance(msg, blueye.protocol.DroneTimeTel):
+                drone_time = msg.real_time_clock.unix_timestamp
+                if waiting is not None and drone_time is not None:
+                    added_at[0] = drone_time - timedelta(seconds=time.monotonic() - added)
+                    stop_waiting()
+                return
+            if waiting is not None and time.monotonic() - added >= _DRONE_TIME_WAIT:
+                # No drone time to compare with, so every notification counts as new
+                stop_waiting()
+            notification = msg.notification
+            key = (notification.timestamp, notification.type_)
+            if key in seen:
+                return
+            seen[key] = None
+            if len(seen) > _NOTIFICATIONS_REMEMBERED:
+                seen.popitem(last=False)
+            if waiting is not None:
+                waiting.append(notification)
+                return
+            deliver(notification)
+
+        return self.telemetry.add_msg_callback(
+            [blueye.protocol.NotificationTel, blueye.protocol.DroneTimeTel], dispatch
+        )
+
+    def remove_notification_callback(self, callback_id: str):
+        """Remove a callback added with `add_notification_callback`.
+
+        Args:
+            callback_id: The id `add_notification_callback` returned.
+        """
+        self.telemetry.remove_msg_callback(callback_id)
 
     def _create_peripherals_from_drone_info(self, gp_info: blueye.protocol.GuestPortInfo):
         # Fill local lists and assign them at the end. A reader on another thread never sees a
