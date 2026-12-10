@@ -279,6 +279,61 @@ def test_altitude_is_correct_on_valid_readings(mocked_drone):
     assert mocked_drone.get_altitude() == 10.5
 
 
+def test_set_pilot_position_sends_the_position(mocked_drone):
+    mocked_drone.set_pilot_position(63.4415, 10.4174)
+    mocked_drone._ctrl_client.set_pilot_position.assert_called_once_with(63.4415, 10.4174)
+
+
+@pytest.mark.parametrize(
+    "latitude, longitude, message",
+    [
+        (90.1, 10.0, "Latitude must be between -90 and 90"),
+        (-90.1, 10.0, "Latitude must be between -90 and 90"),
+        (63.0, 180.1, "Longitude must be between -180 and 180"),
+        (63.0, -180.1, "Longitude must be between -180 and 180"),
+        (float("nan"), 10.0, "Latitude must be between -90 and 90"),
+        (63.0, float("nan"), "Longitude must be between -180 and 180"),
+    ],
+)
+def test_set_pilot_position_rejects_a_position_out_of_range(
+    mocked_drone, latitude, longitude, message
+):
+    with pytest.raises(ValueError, match=message):
+        mocked_drone.set_pilot_position(latitude, longitude)
+    mocked_drone._ctrl_client.set_pilot_position.assert_not_called()
+
+
+@pytest.mark.parametrize("latitude, longitude", [(90, 180), (-90, -180)])
+def test_set_pilot_position_accepts_the_ends_of_the_range(mocked_drone, latitude, longitude):
+    mocked_drone.set_pilot_position(latitude, longitude)
+    mocked_drone._ctrl_client.set_pilot_position.assert_called_once_with(latitude, longitude)
+
+
+def _seed_pilot_position(drone, latitude, longitude):
+    drone._telemetry_watcher._state[bp.PilotGPSPositionTel] = bp.PilotGPSPositionTel.serialize(
+        bp.PilotGPSPositionTel(position={"latitude": latitude, "longitude": longitude})
+    )
+
+
+def test_get_pilot_position_is_none_before_the_drone_reports_one(mocked_drone):
+    assert mocked_drone.get_pilot_position() is None
+
+
+def test_get_pilot_position_returns_the_reported_position(mocked_drone):
+    _seed_pilot_position(mocked_drone, 63.4415, 10.4174)
+    assert mocked_drone.get_pilot_position() == bp.LatLongPosition(
+        latitude=63.4415, longitude=10.4174
+    )
+
+
+@pytest.mark.parametrize("latitude, longitude", [(0, 0), (0, 10.4174), (63.4415, 0)])
+def test_get_pilot_position_is_none_for_a_position_the_drone_treats_as_unset(
+    mocked_drone, latitude, longitude
+):
+    _seed_pilot_position(mocked_drone, latitude, longitude)
+    assert mocked_drone.get_pilot_position() is None
+
+
 def _seed_record_state(drone, main=False, guestport=False, multibeam=False):
     record_state_tel = bp.RecordStateTel(
         record_state={

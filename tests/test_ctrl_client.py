@@ -12,6 +12,13 @@ def ctrl_client(mocked_drone_not_connected):
     return CtrlClient(mocked_drone_not_connected)
 
 
+def test_set_pilot_position_queues_message(ctrl_client):
+    ctrl_client.set_pilot_position(63.4415, 10.4174)
+    msg = ctrl_client._messages_to_send.get_nowait()
+    assert isinstance(msg, bp.PilotGPSPositionCtrl)
+    assert (msg.position.latitude, msg.position.longitude) == (63.4415, 10.4174)
+
+
 def test_set_turbidity_filter_queues_message(ctrl_client):
     ctrl_client.set_turbidity_filter(True, 0.5)
     msg = ctrl_client._messages_to_send.get_nowait()

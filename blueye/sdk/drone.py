@@ -48,6 +48,7 @@ from .mission import Mission
 from .motion import Motion
 from .utils import (
     UnknownMessageTypeError,
+    check_latitude_longitude,
     deprecated_property,
     describe_enum,
     deserialize_any_to_message,
@@ -1291,6 +1292,53 @@ class Drone:
             return altitude_tel.altitude.value
 
     altitude = deprecated_property("get_altitude")
+
+    def set_pilot_position(self, latitude: float, longitude: float):
+        """Tell the drone where the pilot is.
+
+        The drone has no way to find the pilot's position itself. The Blueye app sends the
+        position of the phone or tablet, and a script sends it with this method. The drone uses
+        it as:
+
+        - the target of the go to home mission instruction, which it reads again every 2
+          seconds, so a new position moves the target while the drone is on its way
+        - the start coordinate of DVL dead reckoning when the drone has no GNSS fix
+        - the pilot position in the EXIF data of pictures
+
+        The drone keeps the position until it gets a new one or restarts. It has no request for
+        clearing it, but it treats a position with a latitude or a longitude of exactly 0 as
+        not set.
+
+        Args:
+            latitude: Degrees north (WGS 84 decimal degrees), in the range [-90, 90].
+            longitude: Degrees east (WGS 84 decimal degrees), in the range [-180, 180].
+
+        Raises:
+            ValueError: If latitude or longitude is out of range.
+        """
+        check_latitude_longitude(latitude, longitude)
+        self._ctrl_client.set_pilot_position(latitude, longitude)
+
+    def get_pilot_position(self) -> Optional[blueye.protocol.LatLongPosition]:
+        """Get the pilot position the drone holds.
+
+        The position comes from
+        [`set_pilot_position`][blueye.sdk.drone.Drone.set_pilot_position] or from the Blueye
+        app of another client. The drone reports it every 5 seconds, so a position that was
+        just set can take that long to show up here.
+
+        Returns:
+            The position, or `None` when the drone has not been given one since it started. A
+            latitude or longitude of exactly 0 is also `None`, since the drone treats such a
+            position as not set.
+        """
+        pilot_position_tel = self.telemetry.get(blueye.protocol.PilotGPSPositionTel)
+        if pilot_position_tel is None:
+            return None
+        position = pilot_position_tel.position
+        if position.latitude == 0 or position.longitude == 0:
+            return None
+        return position
 
     def get_guest_ports(self) -> Optional[List[GuestPort]]:
         """Get the state of every guest port on the drone.
