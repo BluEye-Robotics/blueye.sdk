@@ -120,6 +120,7 @@ nav:
   - "Drone model and hardware": "drone-info.md"
   - "Peripherals": "peripherals.md"
   - "Multibeam sonar": "multibeam.md"
+  - "Storage": "storage.md"
   - "Visualize live sensor data": "foxglove-bridge.md"
   - "NMEA position and heading": "nmea-publisher.md"
   - "Mission Planning": "mission-planning.md"
@@ -139,6 +140,7 @@ nav:
       - blueye.sdk.guestport: "reference/blueye/sdk/guestport.md"
       - blueye.sdk.logs: "reference/blueye/sdk/logs.md"
       - blueye.sdk.motion: "reference/blueye/sdk/motion.md"
+      - blueye.sdk.storage: "reference/blueye/sdk/storage.md"
       - blueye.sdk.utils: "reference/blueye/sdk/utils.md"
       - blueye.sdk.mission: "reference/blueye/sdk/mission.md"
       - blueye.protocol:

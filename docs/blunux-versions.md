@@ -27,6 +27,8 @@ Some features need a Blunux version newer than the minimum. Most of them raise `
 | Feature | Blunux | Models | On an older version |
 | --- | --- | --- | --- |
 | Separate [stream and recording resolutions](video/recording-and-stills.md) | 4.4.1 | X3 Ultra and X7 | The two share one resolution, and either setter changes both |
+| Recording and taking pictures to a [USB drive](storage.md), and [`format_removable`][blueye.sdk.storage.Storage.format_removable] | 4.6 | All, with the USB storage device on a guest port | `RuntimeError` when the removable location is asked for. Left to the SDK, recordings and pictures go to the internal storage |
+| [`get_recording_storage_location`][blueye.sdk.camera.Camera.get_recording_storage_location] | 4.6 | All | The location reads as unspecified |
 | [`set_recording_bitrate`][blueye.sdk.camera.Camera.set_recording_bitrate] and [`set_recording_codec`][blueye.sdk.camera.Camera.set_recording_codec] | 5.0.0 | All, H.265 on the X3 Ultra and X7 only | `RuntimeError` |
 | [Image settings](configuration.md) of the 4K camera: brightness, contrast, saturation, gamma, sharpness, backlight compensation, denoise and eHDR | 5.0.0 | X3 Ultra and X7 | `RuntimeError` |
 | [`set_turbidity_filter`][blueye.sdk.camera.Camera.set_turbidity_filter], [`set_color_correction`][blueye.sdk.camera.Camera.set_color_correction] and [`set_pan_tilt_zoom`][blueye.sdk.camera.Camera.set_pan_tilt_zoom] | 5.0.0 | X3 Ultra and X7 | `RuntimeError` |
