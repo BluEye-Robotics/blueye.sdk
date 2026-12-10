@@ -36,6 +36,7 @@ from .guestport import (
     GuestPortCamera,
     GuestPortLight,
     Laser,
+    Multibeam,
     Peripheral,
     SkidServo,
     connector_info_to_guest_port,
@@ -460,6 +461,10 @@ class Drone:
         """Multibeam (skid) servo on a guest port, or `None` if none has been discovered.
 
         See [`peripherals`][blueye.sdk.drone.Drone.peripherals]."""
+        self.multibeam: Optional[Multibeam] = None
+        """Multibeam sonar on a guest port, or `None` if none has been discovered.
+
+        See [`peripherals`][blueye.sdk.drone.Drone.peripherals]."""
         self._guest_ports_known = False
         self._drone_info_cb_id: Optional[str] = None
         # The drone publishes one GenericServoTel per guest port under the same message type, so
@@ -608,6 +613,7 @@ class Drone:
         self.laser = None
         self.servo = None
         self.skid_servo = None
+        self.multibeam = None
         self._track_generic_servos(False)
 
     @staticmethod
@@ -668,6 +674,7 @@ class Drone:
             Laser: "laser",
             GenericServo: "servo",
             SkidServo: "skid_servo",
+            Multibeam: "multibeam",
         }
         found = {name: None for name in shortcuts.values()}
         # Only the slots the drone has set describe physical ports; an unset slot would read as an

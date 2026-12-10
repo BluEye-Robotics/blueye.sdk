@@ -4,7 +4,7 @@ The `Drone` class maintains a list of peripherals that are attached to the drone
 
 To list the peripherals that are currently attached to the drone, you can check the [`peripherals`][blueye.sdk.drone.Drone.peripherals] attribute of the `Drone` class. This attribute is a list of [`Peripheral`][blueye.sdk.guestport.Peripheral] objects.
 
-The SDK also has an attribute for each supported kind of peripheral (`external_camera`, `external_light`, `gripper`, `laser`, `servo` and `skid_servo`) to simplify access. If the drone carries two devices of the same kind, the attribute refers to the last one discovered; the full set is always in `peripherals`.
+The SDK also has an attribute for each supported kind of peripheral (`external_camera`, `external_light`, `gripper`, `laser`, `servo`, `skid_servo` and `multibeam`) to simplify access. If the drone carries two devices of the same kind, the attribute refers to the last one discovered; the full set is always in `peripherals`.
 
 ## Discovery
 Peripherals are discovered once per connection, from the first `DroneInfoTel` telemetry message in which the drone lists its guest ports and the devices on them. Until then, `peripherals` and `get_guest_ports()` return `None` and every peripheral attribute is `None`; a drone that has reported but has no guest ports gives empty lists. Devices plugged in or removed later in the session are not picked up until the next `connect()`. Disconnecting clears the lists and the attributes.
@@ -172,6 +172,14 @@ drone.skid_servo.get_angle()
 drone.skid_servo.get_set_point()
 ```
 
+## Multibeam sonar
+If the drone has a multibeam sonar attached, the `Drone` class will have a `multibeam` attribute that is a [`Multibeam`][blueye.sdk.guestport.Multibeam] object. It starts and stops the sonar and changes its range, gain and frequency. See [Multibeam sonar](multibeam.md).
+
+```python
+drone.multibeam.activate()
+drone.multibeam.set_config(range_=10)
+```
+
 ## Supported devices
 | Device                                                                 | SDK class                                                 | Attribute         |
 |------------------------------------------------------------------------|-----------------------------------------------------------|-------------------|
@@ -181,5 +189,6 @@ drone.skid_servo.get_set_point()
 | Blueye scaling laser, Laser Tools Sea Beam, Spot X laser scalers       | [`Laser`][blueye.sdk.guestport.Laser]                     | `laser`           |
 | Blueye generic servo                                                   | [`GenericServo`][blueye.sdk.guestport.GenericServo]       | `servo`           |
 | Blueye multibeam servo (V1 and V2), Blueye multibeam head servo        | [`SkidServo`][blueye.sdk.guestport.SkidServo]             | `skid_servo`      |
+| Oculus M750d, M1200d, M3000d, C550d and M370s, Gemini 720im, 720ik and Micron | [`Multibeam`][blueye.sdk.guestport.Multibeam]      | `multibeam`       |
 
-Every other device the drone discovers (sonars, DVLs, GNSS, sensors, USB storage) is listed in `peripherals` as a plain [`Peripheral`][blueye.sdk.guestport.Peripheral] with its name, port and device ID, and its data is read from the matching telemetry messages through `drone.telemetry.get()`.
+Every other device the drone discovers (scanning and ping sonars, DVLs, GNSS, sensors, USB storage) is listed in `peripherals` as a plain [`Peripheral`][blueye.sdk.guestport.Peripheral] with its name, port and device ID, and its data is read from the matching telemetry messages through `drone.telemetry.get()`.

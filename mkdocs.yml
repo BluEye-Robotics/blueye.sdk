@@ -118,6 +118,7 @@ nav:
   - "Blunux versions": "blunux-versions.md"
   - "Drone model and hardware": "drone-info.md"
   - "Peripherals": "peripherals.md"
+  - "Multibeam sonar": "multibeam.md"
   - "Visualize live sensor data": "foxglove-bridge.md"
   - "NMEA position and heading": "nmea-publisher.md"
   - "Mission Planning": "mission-planning.md"

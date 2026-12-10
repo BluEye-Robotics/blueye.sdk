@@ -35,6 +35,7 @@ Some features need a Blunux version newer than the minimum. Most of them raise `
 | `GPGGA` and `GNGLL` sentences as [NMEA position input](nmea-publisher.md) | 5.1 | All | The drone ignores the sentences |
 | [IMU error flags](drone-info.md) in [`get_error_flags`][blueye.sdk.drone.Drone.get_error_flags] | 5.2 | All | The flags are left out |
 | [`has_attitude`][blueye.sdk.drone.Drone.has_attitude] | 5.2 | All | `RuntimeError` |
+| [`get_color_filter`][blueye.sdk.guestport.Multibeam.get_color_filter] and [`set_color_filter`][blueye.sdk.guestport.Multibeam.set_color_filter] for the multibeam image | 5.2 | All, the image is rendered on the X3 Ultra and X7 | `RuntimeError` |
 
 The same camera settings passed to [`configure`][blueye.sdk.camera.Camera.configure] raise at the assignment, before anything is sent to the drone.
 
