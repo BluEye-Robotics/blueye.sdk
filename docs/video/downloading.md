@@ -26,6 +26,16 @@ client = wc.Client(options)
 client.list()
 ```
 
+From Python, the [log index](../logs/listing-and-downloading.md#what-a-log-file-knows-about-itself) lists the videos, pictures and multibeam recordings of each dive, and every entry has a `download()` method:
+
+```python
+from blueye.sdk import Drone
+
+myDrone = Drone(connect_as_observer=True)
+for video in myDrone.logs[-1].videos:
+    video.download()
+```
+
 ## Understanding the file name formats
 An example output from listing available files could be:
 
@@ -33,6 +43,7 @@ An example output from listing available files could be:
 'video_BYEDP000105_2019-08-13_103035.jpg'
 'video_BYEDP000105_2019-08-13_103035.mp4'
 'picture_BYEDP000105_2019-09-27_074152.431.jpg',
+'multibeam_BYEDP000105_2024-05-28_124431.mbez',
 ```
 The format of the file names are described below.
 
@@ -68,3 +79,16 @@ The file name breaks down to:
 | File Type Prefix | Drone Serial Number | Timestamp (yyyy-MM-dd_hhmmss.SSS) | File Extension |
 | -------------    | :-------------:     | -----:                            | -----:         |
 | picture          | BYEDP000105         | 2019-09-27_074152.431             | .jpg           |
+
+### Multibeam recordings
+A recording of a multibeam sonar is a `.mbez` file, named like a video file:
+
+``` shell
+'multibeam_BYEDP000105_2024-05-28_124431.mbez'
+```
+
+| File Type Prefix | Drone Serial Number | Timestamp (yyyy-MM-dd_hhmmss) | File Extension |
+| -------------    | :-------------:     | -----:                        | -----:         |
+| multibeam        | BYEDP000105         | 2024-05-28_124431             | .mbez          |
+
+It is not a video but a log of the sonar pings. The Blueye app plays it and exports it as video, and [Reading multibeam recordings](../logs/multibeam-recordings.md) shows how to read it with the SDK.

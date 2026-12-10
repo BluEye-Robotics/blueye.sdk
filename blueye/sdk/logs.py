@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import io
 import logging
+import os
+import urllib.parse
+import uuid
 import zlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -249,6 +252,130 @@ class LogStream:
             return (msg.unix_timestamp, delta, payload_type, payload_msg_deserialized)
 
 
+#: The port of the drone's WebDAV server, which serves the media folder.
+MEDIA_PORT = 5050
+
+# Where the drone keeps its media. The WebDAV server serves this folder as its root.
+_MEDIA_ROOT = "/videos/"
+
+
+class MediaFile:
+    """A video, picture or multibeam recording stored on the drone
+
+    The log index lists the media the drone made during each log, see
+    [`LogFile.videos`][blueye.sdk.logs.LogFile.videos],
+    [`LogFile.pictures`][blueye.sdk.logs.LogFile.pictures] and
+    [`LogFile.multibeam_recordings`][blueye.sdk.logs.LogFile.multibeam_recordings]. The index
+    is not updated when a file is deleted, so a listed file can be gone from the drone.
+    """
+
+    def __init__(self, path: str, ip: str):
+        self.path: str = path
+        """The path of the file on the drone, as the log index lists it."""
+        self.name: str = path.rsplit("/", 1)[-1]
+        """The file name, such as `multibeam_BYEDP123456_2026-03-01_101500.mbez`."""
+        self.download_url: Optional[str] = None
+        """The URL the file is downloaded from.
+
+        `None` for a file outside the drone's media folder, which the drone does not serve.
+        That is where it writes while video storage is switched off in its storage settings,
+        and such a file is gone when the drone restarts."""
+        if path.startswith(_MEDIA_ROOT) and len(path) > len(_MEDIA_ROOT):
+            relative = urllib.parse.quote(path[len(_MEDIA_ROOT) :])
+            self.download_url = f"http://{ip}:{MEDIA_PORT}/{relative}"
+
+    def _get(self, timeout: float, stream: bool) -> requests.Response:
+        if self.download_url is None:
+            raise RuntimeError(
+                f"{self.path} is outside the drone's media folder and cannot be downloaded. The "
+                "drone writes there while video storage is switched off in its storage settings"
+            )
+        response = requests.get(self.download_url, timeout=timeout, stream=stream)
+        response.raise_for_status()
+        return response
+
+    def download(self, output_path: Optional[Path | str] = None, timeout: float = HTTP_TIMEOUT):
+        """Download the file from the drone
+
+        The file is written as it arrives, so a long video does not have to fit in memory.
+
+        *Arguments*:
+
+        * `output_path`:
+            Where to write the file. If `None`, the file is written to the current working
+            directory with its name on the drone. If the path is a directory, the file is
+            written there with its name on the drone. A path that ends in a slash is a
+            directory too, and is created if it is missing. Else the file is written to the
+            path.
+        * `timeout`:
+            Seconds to wait for the drone to connect, and then between bytes of the response.
+            This is the `requests` timeout, so it does not limit the total download time.
+
+        *Returns*:
+
+        The `Path` of the downloaded file.
+
+        *Raises*:
+
+        `requests.HTTPError` if the drone answers with an error status, which it does with
+        404 for a file that has been deleted. `requests.ConnectionError` or
+        `requests.Timeout` if it does not answer. `RuntimeError` if the file is outside the
+        drone's media folder.
+        """
+        if output_path is None:
+            output_path = Path(self.name)
+        else:
+            names_directory = str(output_path).endswith(("/", os.sep))
+            output_path = Path(output_path)
+            if names_directory:
+                output_path.mkdir(parents=True, exist_ok=True)
+            if output_path.is_dir():
+                output_path = output_path / self.name
+        with self._get(timeout, stream=True) as response:
+            # Under a name of its own until it is complete, so a broken download leaves no
+            # file that looks whole and two downloads never write to the same file
+            partial_path = output_path.with_name(f"{output_path.name}.{uuid.uuid4().hex}.part")
+            try:
+                with open(partial_path, "xb") as f:
+                    for chunk in response.iter_content(chunk_size=1 << 20):
+                        f.write(chunk)
+                partial_path.replace(output_path)
+            finally:
+                partial_path.unlink(missing_ok=True)
+        return output_path
+
+    def parse_to_stream(self, timeout: float = HTTP_TIMEOUT) -> LogStream:
+        """Download a multibeam recording into memory and parse it to a stream
+
+        A multibeam recording (`.mbez`) has the format of a dive log, and the stream yields
+        its records the same way: mostly `MultibeamPingTel`, with `MultibeamConfigTel` and
+        `MultibeamDiscoveryTel` in between.
+
+        *Arguments*:
+
+        * `timeout`:
+            Seconds to wait for the drone to connect, and then between bytes of the response.
+
+        *Returns*:
+
+        A `LogStream` object
+
+        *Raises*:
+
+        `ValueError` if the file is not a multibeam recording, and the same exceptions as
+        `download`.
+        """
+        if not self.name.endswith(".mbez"):
+            raise ValueError(f"{self.name} is not a multibeam recording (.mbez)")
+        return LogStream(self._get(timeout, stream=False).content)
+
+    def __repr__(self):
+        return f"MediaFile({self.path!r})"
+
+    def __str__(self):
+        return self.name
+
+
 class LogFile:
     """A binary log stored on the drone
 
@@ -268,7 +395,22 @@ class LogFile:
         max_depth_magnitude: int,
         ip: str,
         is_open: bool = False,
+        videos: Optional[List[str]] = None,
+        pictures: Optional[List[str]] = None,
+        multibeam_recordings: Optional[List[str]] = None,
     ):
+        self.videos: List[MediaFile] = [MediaFile(path, ip) for path in videos or []]
+        """The videos recorded during the log, from the main and the guest port camera."""
+        self.pictures: List[MediaFile] = [MediaFile(path, ip) for path in pictures or []]
+        """The pictures taken during the log.
+
+        Empty on Blunux versions older than 4.5, which do not list them."""
+        self.multibeam_recordings: List[MediaFile] = [
+            MediaFile(path, ip) for path in multibeam_recordings or []
+        ]
+        """The multibeam sonar recordings (`.mbez`) made during the log.
+
+        Empty on Blunux versions older than 4.5, which do not list them."""
         self.name = name
         self.is_dive = is_dive
         self.is_open = is_open
@@ -408,6 +550,9 @@ class Logs:
                     log["max_depth_magnitude"],
                     self._parent_drone._ip,
                     is_open=log.get("is_open", False),
+                    videos=log.get("videos"),
+                    pictures=log.get("pictures"),
+                    multibeam_recordings=log.get("multibeam_recordings"),
                 )
             else:
                 logger.info(f"Log {log['name']} does not have a binlog, ignoring")
