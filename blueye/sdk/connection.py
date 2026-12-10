@@ -514,6 +514,18 @@ class CtrlClient(threading.Thread):
         """Ask the drone to rescan the installed computer vision model packages."""
         self._messages_to_send.put(blueye.protocol.RescanCvModelsCtrl())
 
+    def set_pilot_position(self, latitude: float, longitude: float):
+        """Tell the drone where the pilot is.
+
+        Args:
+            latitude (float): Degrees north (WGS 84).
+            longitude (float): Degrees east (WGS 84).
+        """
+        msg = blueye.protocol.PilotGPSPositionCtrl(
+            position={"latitude": latitude, "longitude": longitude}
+        )
+        self._messages_to_send.put(msg)
+
     def run_mission(self):
         msg = blueye.protocol.RunMissionCtrl()
         self._messages_to_send.put(msg)

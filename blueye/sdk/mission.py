@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, List, Optional
 import blueye.protocol as bp
 from google.protobuf.json_format import MessageToJson, Parse
 
-from .utils import describe_enum
+from .utils import check_latitude_longitude, describe_enum
 
 # Necessary to avoid cyclic imports
 if TYPE_CHECKING:
@@ -189,10 +189,7 @@ def create_waypoint_instruction(
     Returns:
         Instruction: An Instruction object with the specified waypoint details.
     """
-    if not (-90 <= latitude <= 90):
-        raise ValueError(f"Latitude must be between -90 and 90 degrees, got {latitude}")
-    if not (-180 <= longitude <= 180):
-        raise ValueError(f"Longitude must be between -180 and 180 degrees, got {longitude}")
+    check_latitude_longitude(latitude, longitude)
     global_position = bp.LatLongPosition()
     global_position.latitude = latitude
     global_position.longitude = longitude
