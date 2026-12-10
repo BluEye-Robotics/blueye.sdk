@@ -6,6 +6,7 @@ from unittest.mock import call
 
 import blueye.sdk
 from blueye.sdk.guestport import (
+    Dvl,
     GenericServo,
     Gripper,
     GuestPortCamera,
@@ -681,7 +682,15 @@ def test_multibeam_servo_rejects_nan(mocked_drone):
     mocked_drone._ctrl_client.set_multibeam_servo_angle.assert_not_called()
 
 
-SHORTCUTS = ("external_camera", "external_light", "gripper", "laser", "servo", "skid_servo")
+SHORTCUTS = (
+    "external_camera",
+    "external_light",
+    "gripper",
+    "laser",
+    "servo",
+    "skid_servo",
+    "dvl",
+)
 
 MAPPED_DEVICES = [
     (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEYE_CAM, GuestPortCamera, "external_camera"),
@@ -718,6 +727,11 @@ MAPPED_DEVICES = [
         SkidServo,
         "skid_servo",
     ),
+    (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A50, Dvl, "dvl"),
+    (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A50_600, Dvl, "dvl"),
+    (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A100, Dvl, "dvl"),
+    (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_NORTEK_NUCLEUS_1000, Dvl, "dvl"),
+    (bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_CERULEAN_TRACKER_650, Dvl, "dvl"),
 ]
 
 

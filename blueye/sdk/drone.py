@@ -30,6 +30,7 @@ from .constants import (
     MINIMUM_BLUNUX_VERSION,
 )
 from .guestport import (
+    Dvl,
     GenericServo,
     Gripper,
     GuestPort,
@@ -465,6 +466,10 @@ class Drone:
         """Multibeam (skid) servo on a guest port, or `None` if none has been discovered.
 
         See [`peripherals`][blueye.sdk.drone.Drone.peripherals]."""
+        self.dvl: Optional[Dvl] = None
+        """Doppler velocity log (DVL) on a guest port, or `None` if none has been discovered.
+
+        See [`peripherals`][blueye.sdk.drone.Drone.peripherals]."""
         self._guest_ports_known = False
         self._drone_info_cb_id: Optional[str] = None
         # The drone publishes one GenericServoTel per guest port under the same message type, so
@@ -613,6 +618,7 @@ class Drone:
         self.laser = None
         self.servo = None
         self.skid_servo = None
+        self.dvl = None
         self._track_generic_servos(False)
 
     @staticmethod
@@ -673,6 +679,7 @@ class Drone:
             Laser: "laser",
             GenericServo: "servo",
             SkidServo: "skid_servo",
+            Dvl: "dvl",
         }
         found = {name: None for name in shortcuts.values()}
         # Only the slots the drone has set describe physical ports; an unset slot would read as an

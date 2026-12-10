@@ -96,7 +96,11 @@ myDrone.positioning.reset_position(
 )
 ```
 
-On a Water Linked DVL the gyro can be calibrated with [`calibrate_dvl_gyro`][blueye.sdk.positioning.Positioning.calibrate_dvl_gyro]. Let the DVL reach its working temperature in the water first, then place the drone on solid ground and keep it still while calibrating. The DVL keeps the calibration, so it is not needed before every dive.
+On a Water Linked DVL the gyro can be calibrated with [`drone.dvl.calibrate_gyro`][blueye.sdk.guestport.Dvl.calibrate_gyro]. Let the DVL reach its working temperature in the water first, then place the drone on solid ground and keep it still while calibrating. The DVL keeps the calibration, so it is not needed before every dive.
+
+## DVL velocity
+
+The position estimate is the drone's own filtered result. The measurement behind it is on [`drone.dvl`][blueye.sdk.guestport.Dvl], see [DVL](peripherals.md#dvl): the velocity over the seabed, its figure of merit and each beam's distance.
 
 ## Odometer
 
