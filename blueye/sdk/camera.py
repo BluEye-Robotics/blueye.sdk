@@ -879,12 +879,29 @@ class Overlay:
 
 
 class Camera:
-    """Handles the camera functionality for the Blueye drone."""
+    """Handles the camera functionality for the Blueye drone.
+
+    The drone takes camera parameters as one full set, so every setter sends all of them. The
+    SDK reads the set from the drone the first time a setter or
+    [`configure`][blueye.sdk.camera.Camera.configure] needs it, and after that changes it only
+    through its own setters. A setter therefore never undoes an earlier setter, whatever the
+    getters returned in between. A parameter changed by another client, such as the Blueye app,
+    is set back by the next setter, unless
+    [`resync_parameters`][blueye.sdk.camera.Camera.resync_parameters] is called first.
+
+    The getters ask the drone and return the values in effect. Those can differ from what was
+    set: the drone takes up to about half a second to report a change, an X3 reports the stream
+    resolution before the recording resolution while it applies one, and a value the drone
+    limits is reported as limited.
+    """
 
     class _ParamsBatch:
         """Context manager for batching camera parameter changes.
 
-        Changes are accumulated and sent as a single request on scope exit.
+        Changes are accumulated and sent as a single request on scope exit. The block starts
+        from the parameters the camera's setters send (see
+        [`Camera`][blueye.sdk.camera.Camera]), so reading a parameter inside it gives the value
+        last set through this camera object, not the drone's latest report.
 
         Parameters take the same names and the same values as the corresponding setters, so
         `params.whitebalance` and `params.framerate = 60` work here just as
@@ -905,8 +922,10 @@ class Camera:
         def __init__(self, camera: Camera, timeout: float = 0.5):
             self._camera = camera
             self._timeout = timeout
-            self._camera._update_camera_parameters(timeout=timeout)
-            self._params = camera._camera_parameters
+            # A copy, so a block that raises leaves the camera's requested parameters untouched
+            self._params = blueye.protocol.CameraParameters(
+                camera._get_requested_parameters(timeout=timeout)
+            )
 
         # SDK accessor names whose protobuf field is spelled differently. The batch API accepts
         # both, so code written against the setters works, and the protobuf names that shipped
@@ -1003,9 +1022,7 @@ class Camera:
 
         def __exit__(self, exc_type, exc_val, exc_tb):
             if exc_type is None:
-                self._camera._parent_drone._req_rep_client.set_camera_parameters(
-                    self._params, timeout=self._timeout
-                )
+                self._camera._send_requested_parameters(self._params, timeout=self._timeout)
             return False
 
     def __init__(self, parent_drone: Drone, is_guestport_camera: bool = False):
@@ -1025,7 +1042,14 @@ class Camera:
         if not self._is_guestport_camera:
             self.tilt = Tilt(parent_drone)
             self.overlay = Overlay(parent_drone)
-        self._camera_parameters = None
+        # The parameters as the drone last reported them, refreshed by every getter
+        self._camera_parameters: Optional[blueye.protocol.CameraParameters] = None
+        # The parameters this object asks the drone for, sent whole by every setter and by
+        # configure(). Read from the drone once and then changed only by writes from this
+        # object, because the report is the wrong thing to send back: it lags a write, shows a
+        # half-applied state in between, and holds the values the drone settled on in place of
+        # the ones that were asked for.
+        self._requested_parameters: Optional[blueye.protocol.CameraParameters] = None
         # Pan, tilt and zoom as last sent from this object, filled in for arguments left out of
         # set_pan_tilt_zoom(). The drone reports a change about 0.1 s after the command, so two
         # calls in a row would read the state from before the first one.
@@ -1043,6 +1067,66 @@ class Camera:
             camera=self._camera_type, timeout=timeout
         )
 
+    def resync_parameters(self, timeout: float = 0.5):
+        """Take the drone's current camera parameters as the ones the setters send.
+
+        Every setter, and [`configure`][blueye.sdk.camera.Camera.configure], sends the full set
+        of camera parameters. The SDK reads that set from the drone the first time it is needed
+        and afterwards changes it only through its own setters, so a parameter changed by
+        another client, such as the Blueye app, is set back by the next setter call. Call this
+        method to pick up such changes first. A new connection starts from the drone's
+        parameters again without it.
+
+        Two parameters are not taken from the drone, because it does not report what was asked
+        for:
+
+        - The recording bitrate is reported as the bitrate in use, also when it is automatic.
+          It stays automatic (0) until
+          [`set_recording_bitrate`][blueye.sdk.camera.Camera.set_recording_bitrate] or
+          `configure()` sets a bitrate, and then keeps that bitrate.
+        - eHDR is always reported as off. It stays on, the drone's default, until
+          [`enable_ehdr`][blueye.sdk.camera.Camera.enable_ehdr] or `configure()` sets it.
+
+        Wait for earlier changes to show in the getters before calling this, or it picks up the
+        state from before them.
+
+        Args:
+            timeout (float, optional): Timeout in seconds for the request.
+        """
+        self._update_camera_parameters(timeout=timeout)
+        previous = self._requested_parameters
+        requested = blueye.protocol.CameraParameters(self._camera_parameters)
+        requested.recording_bitrate = 0 if previous is None else previous.recording_bitrate
+        requested.ehdr_enabled = True if previous is None else previous.ehdr_enabled
+        self._requested_parameters = requested
+
+    def _get_requested_parameters(self, timeout: float = 0.5) -> blueye.protocol.CameraParameters:
+        """Return the parameters the setters send, reading them from the drone the first time."""
+        if self._requested_parameters is None:
+            self.resync_parameters(timeout=timeout)
+        return self._requested_parameters
+
+    def _send_requested_parameters(
+        self, parameters: blueye.protocol.CameraParameters, timeout: float = 0.5
+    ):
+        """Send a full set of parameters and keep it as the requested set.
+
+        A request that raises leaves the requested set as it was.
+        """
+        self._parent_drone._req_rep_client.set_camera_parameters(parameters, timeout=timeout)
+        self._requested_parameters = parameters
+
+    def _send_parameters(self, **fields):
+        """Change the given fields of the requested parameters and send the full set."""
+        parameters = blueye.protocol.CameraParameters(self._get_requested_parameters())
+        for field, value in fields.items():
+            setattr(parameters, field, value)
+        self._send_requested_parameters(parameters)
+
+    def _forget_requested_parameters(self):
+        """Drop the requested parameters, so the next setter reads them from the drone."""
+        self._requested_parameters = None
+
     def configure(self, timeout: float = 0.5) -> _ParamsBatch:
         """Return a context manager for batching camera parameter changes.
 
@@ -1050,12 +1134,17 @@ class Camera:
         ``set_camera_parameters`` request when the ``with`` block exits.  If an exception is
         raised inside the block the changes are discarded.
 
+        The block starts from the parameters the setters send: the drone's parameters as first
+        read, with every change made through this camera object since. Call
+        [`resync_parameters`][blueye.sdk.camera.Camera.resync_parameters] first to start from
+        the drone's current parameters.
+
         Parameters take the same names and values as the corresponding setters; the protobuf
         field names and enums are accepted as well.
 
         Args:
-            timeout (float, optional): Timeout in seconds for the request. Increase when changing
-                parameters that trigger pipeline restarts (e.g. codec, resolution).
+            timeout (float, optional): Timeout in seconds for each request. Increase when
+                changing parameters that trigger pipeline restarts (e.g. codec, resolution).
 
         Raises:
             ValueError: If a value is not valid for the parameter being set.
@@ -1138,10 +1227,7 @@ class Camera:
             bitrate (int): Set the video stream bitrate in bits, valid values are in range
                            (1 000 000 .. 16 000 000).
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.h264_bitrate = bitrate
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(h264_bitrate=bitrate)
 
     bitrate = deprecated_property("get_bitrate", "set_bitrate")
 
@@ -1161,10 +1247,7 @@ class Camera:
             bitrate (int): Set the still picture stream bitrate in bits, valid values are in range
                            (1 000 000 .. 300 000 000). Default value is 100 000 000.
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.mjpg_bitrate = bitrate
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(mjpg_bitrate=bitrate)
 
     bitrate_still_picture = deprecated_property(
         "get_bitrate_still_picture", "set_bitrate_still_picture"
@@ -1190,10 +1273,7 @@ class Camera:
             exposure (int): Shutter time in units of 1/10000 s (100 µs), so 100 = 10 ms. Valid
                 values are in the range (1..5000) or -1 for auto exposure.
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.exposure = exposure
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(exposure=exposure)
 
     exposure = deprecated_property("get_exposure", "set_exposure")
 
@@ -1214,10 +1294,7 @@ class Camera:
                 (2800..9300) on Pioneer/Pro/X1/X3 and (2300..15000) on the X3 Ultra and X7, or
                 -1 for auto white balance.
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.white_balance = white_balance
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(white_balance=white_balance)
 
     whitebalance = deprecated_property("get_whitebalance", "set_whitebalance")
 
@@ -1242,10 +1319,7 @@ class Camera:
         Args:
             hue (int): Set the camera hue. Valid values are in the range (-40..40).
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.hue = hue
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(hue=hue)
 
     hue = deprecated_property("get_hue", "set_hue")
 
@@ -1272,10 +1346,7 @@ class Camera:
         Args:
             gain (float): Set the ISO gain (0..1), or -1 to let the drone control it.
         """
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.gain = gain
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(gain=gain)
 
     def get_brightness(self) -> int:
         """Get the camera brightness.
@@ -1300,10 +1371,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.brightness = brightness
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(brightness=brightness)
 
     def get_contrast(self) -> int:
         """Get the camera contrast.
@@ -1328,10 +1396,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.contrast = contrast
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(contrast=contrast)
 
     def get_saturation(self) -> int:
         """Get the camera saturation.
@@ -1356,10 +1421,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.saturation = saturation
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(saturation=saturation)
 
     def get_gamma(self) -> int:
         """Get the camera gamma.
@@ -1384,10 +1446,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.gamma = gamma
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(gamma=gamma)
 
     def get_sharpness(self) -> int:
         """Get the camera sharpness.
@@ -1412,10 +1471,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.sharpness = sharpness
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(sharpness=sharpness)
 
     def get_backlight_compensation(self) -> int:
         """Get the camera backlight compensation.
@@ -1440,10 +1496,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.backlight_compensation = compensation
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(backlight_compensation=compensation)
 
     def get_denoise(self) -> int:
         """Get the camera noise reduction.
@@ -1468,18 +1521,16 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.denoise = denoise
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(denoise=denoise)
 
     def is_ehdr_enabled(self) -> bool:
         """Get the state of the eHDR mode.
 
-        Only available on the X3 Ultra and X7.
+        Only available on the X3 Ultra and X7. The drone does not report this setting and
+        answers `False` whether eHDR is on or off (seen up to Blunux 5.2).
 
         Returns:
-            The current state of the eHDR mode.
+            The state of the eHDR mode as the drone reports it.
         """
         self._update_camera_parameters()
         return self._camera_parameters.ehdr_enabled
@@ -1489,6 +1540,12 @@ class Camera:
 
         Only available on the X3 Ultra and X7.
 
+        The drone does not report whether eHDR is on, so the SDK cannot keep the drone's
+        setting when another setter sends the camera parameters. It sends eHDR as on, the
+        drone's default, until this method or
+        [`configure`][blueye.sdk.camera.Camera.configure] has set it, and after that the value
+        last set.
+
         Args:
             enable_ehdr (bool): True to enable eHDR mode, False to disable it. Enabled by default.
 
@@ -1496,10 +1553,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.ehdr_enabled = enable_ehdr
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(ehdr_enabled=enable_ehdr)
 
     def get_ehdr_exposure_min_number(self) -> int:
         """Get the minimum number of eHDR frames.
@@ -1524,10 +1578,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.ehdr_exposure_min_number = number
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(ehdr_exposure_min_number=number)
 
     def get_ehdr_exposure_max_number(self) -> int:
         """Get the maximum number of eHDR frames.
@@ -1553,10 +1604,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.ehdr_exposure_max_number = number
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(ehdr_exposure_max_number=number)
 
     def get_resolution(self) -> int:
         """Get the camera resolution.
@@ -1618,10 +1666,7 @@ class Camera:
                 f"{resolution} is not a valid resolution. "
                 "Valid values are 480, 720, 1080, 1440 or 2160"
             )
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.resolution = _HEIGHT_TO_RESOLUTION[resolution]
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(resolution=_HEIGHT_TO_RESOLUTION[resolution])
 
     resolution = deprecated_property(
         "get_resolution",
@@ -1660,6 +1705,12 @@ class Camera:
         For drones running blunux version < 4.4.1 this is the same as the
         [`set_resolution`][blueye.sdk.camera.Camera.set_resolution] method.
 
+        The X3 has one resolution for the stream and the recording and uses the lower of the
+        two settings. Both getters then report that resolution. To raise it, both settings have
+        to be at the new resolution or above, most simply by setting both in one
+        [`configure`][blueye.sdk.camera.Camera.configure] block. The X3 limits 2K and 4K to
+        1080p. Measured on Blunux 5.2.
+
         Args:
             resolution (blueye.protocol.Resolution): Set the camera stream resolution.
 
@@ -1668,12 +1719,8 @@ class Camera:
         """
         if not isinstance(resolution, blueye.protocol.Resolution):
             raise ValueError(f"{resolution} is not a valid resolution type")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.stream_resolution = resolution
-        # If the drone is running Blunux < 4.4 we need to set the resolution field as well.
-        self._camera_parameters.resolution = resolution
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        # Drones running Blunux < 4.4 only read the resolution field, so it is set as well
+        self._send_parameters(stream_resolution=resolution, resolution=resolution)
 
     stream_resolution = deprecated_property("get_stream_resolution", "set_stream_resolution")
 
@@ -1701,6 +1748,12 @@ class Camera:
         For drones running Blunux version < 4.4.1 this is the same as the
         [`set_resolution`][blueye.sdk.camera.Camera.set_resolution] method.
 
+        The X3 has one resolution for the stream and the recording and uses the lower of the
+        two settings. Both getters then report that resolution. To raise it, both settings have
+        to be at the new resolution or above, most simply by setting both in one
+        [`configure`][blueye.sdk.camera.Camera.configure] block. The X3 limits 2K and 4K to
+        1080p. Measured on Blunux 5.2.
+
         Args:
             resolution (blueye.protocol.Resolution): Set the camera recording resolution.
 
@@ -1709,12 +1762,8 @@ class Camera:
         """
         if not isinstance(resolution, blueye.protocol.Resolution):
             raise ValueError(f"{resolution} is not a valid resolution type")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.recording_resolution = resolution
-        # If the drone is running Blunux < 4.4 we need to set the resolution field as well.
-        self._camera_parameters.resolution = resolution
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        # Drones running Blunux < 4.4 only read the resolution field, so it is set as well
+        self._send_parameters(recording_resolution=resolution, resolution=resolution)
 
     recording_resolution = deprecated_property(
         "get_recording_resolution", "set_recording_resolution"
@@ -1754,10 +1803,7 @@ class Camera:
         """
         if framerate not in _FPS_TO_FRAMERATE:
             raise ValueError(f"{framerate} is not a valid framerate. Valid values are 25, 30 or 60")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.framerate = _FPS_TO_FRAMERATE[framerate]
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(framerate=_FPS_TO_FRAMERATE[framerate])
 
     framerate = deprecated_property("get_framerate", "set_framerate")
 
@@ -1785,21 +1831,19 @@ class Camera:
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if not isinstance(codec, blueye.protocol.RecordingCodec):
             raise ValueError(f"{codec} is not a valid RecordingCodec type")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.recording_codec = codec
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(recording_codec=codec)
 
     recording_codec = deprecated_property("get_recording_codec", "set_recording_codec")
 
     def get_recording_bitrate(self) -> int:
         """Get the recording bitrate in bits per second.
 
-        A value of 0 means the drone will auto-compute a default bitrate based on the current
-        resolution, framerate, and codec.
+        The drone reports the bitrate in use. With an automatic bitrate that is the default it
+        computed from the resolution, framerate and codec, so the value does not tell whether
+        the bitrate is automatic.
 
         Returns:
-            The current recording bitrate in bits per second (0 if automatic).
+            The current recording bitrate in bits per second.
         """
         self._update_camera_parameters()
         return self._camera_parameters.recording_bitrate
@@ -1810,6 +1854,11 @@ class Camera:
         A value of 0 means the drone will auto-compute a default bitrate based on the current
         resolution, framerate, and codec.
 
+        The drone reports an automatic bitrate as a number, so the SDK cannot tell it from a
+        bitrate set by another client. Until this method or
+        [`configure`][blueye.sdk.camera.Camera.configure] has set a bitrate, the other camera
+        setters send 0 and the bitrate is automatic, also when the Blueye app had set one.
+
         Args:
             bitrate (int): Set the recording bitrate in bits per second. Use 0 for automatic.
 
@@ -1817,10 +1866,7 @@ class Camera:
             RuntimeError: If the connected drone is running Blunux older than 5.0.0.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.recording_bitrate = bitrate
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(recording_bitrate=bitrate)
 
     recording_bitrate = deprecated_property("get_recording_bitrate", "set_recording_bitrate")
 
@@ -1844,10 +1890,7 @@ class Camera:
         """
         if not isinstance(protocol, blueye.protocol.StreamingProtocol):
             raise ValueError(f"{protocol} is not a valid StreamingProtocol type")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.streaming_protocol = protocol
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(streaming_protocol=protocol)
 
     streaming_protocol = deprecated_property("get_streaming_protocol", "set_streaming_protocol")
 
@@ -1871,10 +1914,7 @@ class Camera:
             RuntimeError: If the connected drone is running a Blunux version older than 5.1.0.
         """
         self._parent_drone._verify_required_blunux_version("5.1.0")
-        if self._camera_parameters is None:
-            self._update_camera_parameters()
-        self._camera_parameters.mtu_size = mtu_size
-        self._parent_drone._req_rep_client.set_camera_parameters(self._camera_parameters)
+        self._send_parameters(mtu_size=mtu_size)
 
     def get_record_time(self) -> Optional[int]:
         """Get the duration of the current camera recording.

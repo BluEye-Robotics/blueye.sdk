@@ -32,14 +32,15 @@ def test_stream_resolution_setter(mocked_camera):
         stream_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
         resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
     )
-    mocked_camera._camera_parameters = old_camera_parameters
+    mocked_camera._requested_parameters = old_camera_parameters
 
     mocked_camera.set_stream_resolution(bp.Resolution.RESOLUTION_FULLHD_1080P)
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        new_camera_parameters
+        new_camera_parameters, timeout=0.5
     )
     assert (
-        mocked_camera._camera_parameters.stream_resolution == bp.Resolution.RESOLUTION_FULLHD_1080P
+        mocked_camera._requested_parameters.stream_resolution
+        == bp.Resolution.RESOLUTION_FULLHD_1080P
     )
 
 
@@ -67,14 +68,14 @@ def test_recording_resolution_setter(mocked_camera):
         recording_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
         resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
     )
-    mocked_camera._camera_parameters = old_camera_parameters
+    mocked_camera._requested_parameters = old_camera_parameters
 
     mocked_camera.set_recording_resolution(bp.Resolution.RESOLUTION_FULLHD_1080P)
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        new_camera_parameters
+        new_camera_parameters, timeout=0.5
     )
     assert (
-        mocked_camera._camera_parameters.recording_resolution
+        mocked_camera._requested_parameters.recording_resolution
         == bp.Resolution.RESOLUTION_FULLHD_1080P
     )
 
@@ -114,11 +115,11 @@ def test_resolution_getter(mocked_camera, enum_value, expected):
 )
 @pytest.mark.filterwarnings("ignore::DeprecationWarning")
 def test_resolution_setter(mocked_camera, value, expected_enum):
-    mocked_camera._camera_parameters = bp.CameraParameters()
+    mocked_camera._requested_parameters = bp.CameraParameters()
     mocked_camera.set_resolution(value)
-    assert mocked_camera._camera_parameters.resolution == expected_enum
+    assert mocked_camera._requested_parameters.resolution == expected_enum
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_camera._camera_parameters
+        mocked_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -138,14 +139,14 @@ def test_streaming_protocol_getter(mocked_camera):
 
 
 def test_streaming_protocol_setter(mocked_camera):
-    mocked_camera._camera_parameters = bp.CameraParameters()
+    mocked_camera._requested_parameters = bp.CameraParameters()
     mocked_camera.set_streaming_protocol(bp.StreamingProtocol.STREAMING_PROTOCOL_RTSP_MJPEG)
     assert (
-        mocked_camera._camera_parameters.streaming_protocol
+        mocked_camera._requested_parameters.streaming_protocol
         == bp.StreamingProtocol.STREAMING_PROTOCOL_RTSP_MJPEG
     )
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_camera._camera_parameters
+        mocked_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -240,7 +241,7 @@ def test_get_resolution_warns_deprecation(mocked_camera):
 
 
 def test_set_resolution_warns_deprecation(mocked_camera):
-    mocked_camera._camera_parameters = bp.CameraParameters()
+    mocked_camera._requested_parameters = bp.CameraParameters()
     with pytest.warns(DeprecationWarning, match="set_stream_resolution"):
         mocked_camera.set_resolution(720)
 
@@ -278,11 +279,11 @@ def test_framerate_getter(mocked_camera, enum_value, expected):
     ],
 )
 def test_framerate_setter(mocked_camera, value, expected_enum):
-    mocked_camera._camera_parameters = bp.CameraParameters()
+    mocked_camera._requested_parameters = bp.CameraParameters()
     mocked_camera.set_framerate(value)
-    assert mocked_camera._camera_parameters.framerate == expected_enum
+    assert mocked_camera._requested_parameters.framerate == expected_enum
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_camera._camera_parameters
+        mocked_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -334,11 +335,11 @@ def test_ultra_image_parameter_getter(mocked_ultra_camera, getter, setter, field
 
 @pytest.mark.parametrize("getter, setter, field_name, value", ULTRA_IMAGE_PARAMETERS)
 def test_ultra_image_parameter_setter(mocked_ultra_camera, getter, setter, field_name, value):
-    mocked_ultra_camera._camera_parameters = bp.CameraParameters()
+    mocked_ultra_camera._requested_parameters = bp.CameraParameters()
     getattr(mocked_ultra_camera, setter)(value)
-    assert getattr(mocked_ultra_camera._camera_parameters, field_name) == value
+    assert getattr(mocked_ultra_camera._requested_parameters, field_name) == value
     mocked_ultra_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_ultra_camera._camera_parameters
+        mocked_ultra_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -359,11 +360,11 @@ def test_gain_getter(mocked_camera):
 
 
 def test_gain_setter(mocked_camera):
-    mocked_camera._camera_parameters = bp.CameraParameters()
+    mocked_camera._requested_parameters = bp.CameraParameters()
     mocked_camera.set_gain(0.5)
-    assert mocked_camera._camera_parameters.gain == pytest.approx(0.5)
+    assert mocked_camera._requested_parameters.gain == pytest.approx(0.5)
     mocked_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_camera._camera_parameters
+        mocked_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -375,11 +376,11 @@ def test_mtu_size_getter(mocked_ultra_camera):
 
 
 def test_mtu_size_setter(mocked_ultra_camera):
-    mocked_ultra_camera._camera_parameters = bp.CameraParameters()
+    mocked_ultra_camera._requested_parameters = bp.CameraParameters()
     mocked_ultra_camera.set_mtu_size(1200)
-    assert mocked_ultra_camera._camera_parameters.mtu_size == 1200
+    assert mocked_ultra_camera._requested_parameters.mtu_size == 1200
     mocked_ultra_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        mocked_ultra_camera._camera_parameters
+        mocked_ultra_camera._requested_parameters, timeout=0.5
     )
 
 
@@ -420,14 +421,14 @@ def test_recording_bitrate_getter(mocked_ultra_camera):
 
 
 def test_recording_bitrate_setter(mocked_ultra_camera):
-    mocked_ultra_camera._camera_parameters = bp.CameraParameters(recording_bitrate=0)
+    mocked_ultra_camera._requested_parameters = bp.CameraParameters(recording_bitrate=0)
 
     mocked_ultra_camera.set_recording_bitrate(24_000_000)
 
     mocked_ultra_camera._parent_drone._req_rep_client.set_camera_parameters.assert_called_once_with(
-        bp.CameraParameters(recording_bitrate=24_000_000)
+        bp.CameraParameters(recording_bitrate=24_000_000), timeout=0.5
     )
-    assert mocked_ultra_camera._camera_parameters.recording_bitrate == 24_000_000
+    assert mocked_ultra_camera._requested_parameters.recording_bitrate == 24_000_000
 
 
 def test_recording_bitrate_setter_requires_blunux_5(mocked_camera):
@@ -436,14 +437,8 @@ def test_recording_bitrate_setter_requires_blunux_5(mocked_camera):
 
 
 def test_parameter_getter_refreshes_from_the_drone(mocked_ultra_camera):
-    """A getter must ask the drone, never answer from the cache.
-
-    Every getter method calls _update_camera_parameters() first, so a value
-    that changed since the last request - because another client set it, or
-    because the drone resolved an "automatic" request to a concrete number - is
-    reported as it is now and not as it was last written.
-    """
-    mocked_ultra_camera._camera_parameters = bp.CameraParameters(recording_bitrate=0)
+    """A getter asks the drone every time and never answers from what was last written."""
+    mocked_ultra_camera._requested_parameters = bp.CameraParameters(recording_bitrate=0)
     mocked_ultra_camera._parent_drone._req_rep_client.get_camera_parameters.return_value = (
         bp.CameraParameters(recording_bitrate=14_000_000)
     )
@@ -453,15 +448,9 @@ def test_parameter_getter_refreshes_from_the_drone(mocked_ultra_camera):
 
 
 def test_setter_on_a_cold_camera_fetches_current_parameters_first(mocked_ultra_camera):
-    """A setter on a camera that has not talked to the drone yet must fetch the
-    current parameters before it sends.
-
-    set_camera_parameters carries the whole CameraParameters struct, so without
-    the lazy fetch the first setter after construction would send a
-    default-constructed one and zero every field the caller never touched -
-    resolution, framerate and codec among them.
-    """
-    assert mocked_ultra_camera._camera_parameters is None
+    """The first setter reads the drone's parameters, so the fields the caller never touched
+    are sent as they are on the drone and not as zeros."""
+    assert mocked_ultra_camera._requested_parameters is None
     mocked_ultra_camera._parent_drone._req_rep_client.get_camera_parameters.return_value = (
         bp.CameraParameters(
             stream_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
@@ -476,6 +465,225 @@ def test_setter_on_a_cold_camera_fetches_current_parameters_first(mocked_ultra_c
     assert sent.recording_bitrate == 24_000_000
     assert sent.stream_resolution == bp.Resolution.RESOLUTION_FULLHD_1080P
     assert sent.framerate == bp.Framerate.FRAMERATE_FPS_30
+
+
+def _sent_parameters(camera) -> list:
+    """Every CameraParameters the camera has sent, oldest first."""
+    return [
+        call.args[0]
+        for call in camera._parent_drone._req_rep_client.set_camera_parameters.call_args_list
+    ]
+
+
+def test_setters_send_the_whole_requested_struct(mocked_ultra_camera):
+    """Each setter sends every field, with the earlier writes from this object in place."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        h264_bitrate=8_000_000,
+        exposure=-1,
+        white_balance=-1,
+        stream_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
+        recording_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
+        framerate=bp.Framerate.FRAMERATE_FPS_30,
+    )
+
+    mocked_ultra_camera.set_exposure(200)
+    mocked_ultra_camera.set_whitebalance(3400)
+
+    first, second = _sent_parameters(mocked_ultra_camera)
+    assert first == bp.CameraParameters(
+        h264_bitrate=8_000_000,
+        exposure=200,
+        white_balance=-1,
+        stream_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
+        recording_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P,
+        framerate=bp.Framerate.FRAMERATE_FPS_30,
+        ehdr_enabled=True,
+    )
+    assert second.exposure == 200
+    assert second.white_balance == 3400
+    # The drone was only asked for its parameters once
+    client.get_camera_parameters.assert_called_once()
+
+
+def test_getter_between_two_setters_does_not_undo_the_first(mocked_ultra_camera):
+    """The drone reports a change some time after the request. A getter in that window sees
+    the old value, and the next setter must not send it back."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    before = bp.CameraParameters(exposure=-1, white_balance=-1)
+    client.get_camera_parameters.return_value = before
+
+    mocked_ultra_camera.set_exposure(200)
+    # The drone has not applied the exposure yet
+    assert mocked_ultra_camera.get_exposure() == -1
+    mocked_ultra_camera.set_whitebalance(3400)
+
+    assert _sent_parameters(mocked_ultra_camera)[-1].exposure == 200
+
+
+def test_setter_does_not_send_back_a_half_applied_report(mocked_camera):
+    """An X3 reports the stream resolution before the recording resolution while it applies
+    a change. That mixed report must not end up in the next request."""
+    client = mocked_camera._parent_drone._req_rep_client
+    full_hd = bp.Resolution.RESOLUTION_FULLHD_1080P
+    hd = bp.Resolution.RESOLUTION_HD_720P
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        stream_resolution=full_hd, recording_resolution=full_hd
+    )
+    with mocked_camera.configure() as params:
+        params.stream_resolution = hd
+        params.recording_resolution = hd
+
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        stream_resolution=hd, recording_resolution=full_hd
+    )
+    assert mocked_camera.get_stream_resolution() == hd
+    mocked_camera.set_exposure(200)
+
+    sent = _sent_parameters(mocked_camera)[-1]
+    assert sent.stream_resolution == hd
+    assert sent.recording_resolution == hd
+
+
+def test_setter_keeps_the_requested_value_the_drone_reports_differently(mocked_ultra_camera):
+    """The drone reports the value in effect, such as a stream resolution it has limited.
+    Other setters keep sending what was asked for."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    uhd = bp.Resolution.RESOLUTION_UHD_4K
+    client.get_camera_parameters.return_value = bp.CameraParameters(stream_resolution=uhd)
+    mocked_ultra_camera.set_stream_resolution(uhd)
+
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        stream_resolution=bp.Resolution.RESOLUTION_FULLHD_1080P
+    )
+    assert mocked_ultra_camera.get_stream_resolution() == bp.Resolution.RESOLUTION_FULLHD_1080P
+    mocked_ultra_camera.set_streaming_protocol(bp.StreamingProtocol.STREAMING_PROTOCOL_RTSP_H264)
+
+    assert _sent_parameters(mocked_ultra_camera)[-1].stream_resolution == uhd
+
+
+def test_recording_bitrate_stays_automatic_until_it_is_set(mocked_ultra_camera):
+    """The drone reports the bitrate an automatic setting resolved to. Sending that number
+    back would pin it, so 0 is sent until the caller sets a bitrate."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(recording_bitrate=14_000_000)
+
+    mocked_ultra_camera.set_recording_resolution(bp.Resolution.RESOLUTION_UHD_4K)
+    assert _sent_parameters(mocked_ultra_camera)[-1].recording_bitrate == 0
+
+    mocked_ultra_camera.set_recording_bitrate(24_000_000)
+    mocked_ultra_camera.set_exposure(200)
+    assert _sent_parameters(mocked_ultra_camera)[-1].recording_bitrate == 24_000_000
+
+    mocked_ultra_camera.set_recording_bitrate(0)
+    mocked_ultra_camera.set_exposure(-1)
+    assert _sent_parameters(mocked_ultra_camera)[-1].recording_bitrate == 0
+
+
+def test_ehdr_stays_on_until_it_is_set(mocked_ultra_camera):
+    """The drone always reports eHDR as off, so the report is not sent back."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(ehdr_enabled=False)
+
+    mocked_ultra_camera.set_exposure(200)
+    assert _sent_parameters(mocked_ultra_camera)[-1].ehdr_enabled is True
+
+    mocked_ultra_camera.enable_ehdr(False)
+    mocked_ultra_camera.set_exposure(-1)
+    assert _sent_parameters(mocked_ultra_camera)[-1].ehdr_enabled is False
+
+
+def test_resync_parameters_picks_up_changes_from_another_client(mocked_ultra_camera):
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(exposure=-1)
+    mocked_ultra_camera.set_whitebalance(3400)
+
+    # The Blueye app sets a manual exposure
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        exposure=150, white_balance=3400
+    )
+    mocked_ultra_camera.set_hue(10)
+    assert _sent_parameters(mocked_ultra_camera)[-1].exposure == -1
+
+    mocked_ultra_camera.resync_parameters(timeout=2.0)
+    client.get_camera_parameters.assert_called_with(
+        camera=mocked_ultra_camera._camera_type, timeout=2.0
+    )
+    mocked_ultra_camera.set_hue(20)
+    assert _sent_parameters(mocked_ultra_camera)[-1].exposure == 150
+
+
+def test_resync_parameters_keeps_what_the_drone_cannot_report(mocked_ultra_camera):
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters()
+    mocked_ultra_camera.set_recording_bitrate(24_000_000)
+    mocked_ultra_camera.enable_ehdr(False)
+
+    client.get_camera_parameters.return_value = bp.CameraParameters(
+        recording_bitrate=23_900_000, ehdr_enabled=False
+    )
+    mocked_ultra_camera.resync_parameters()
+    mocked_ultra_camera.set_exposure(200)
+
+    sent = _sent_parameters(mocked_ultra_camera)[-1]
+    assert sent.recording_bitrate == 24_000_000
+    assert sent.ehdr_enabled is False
+
+
+def test_failed_setter_does_not_change_the_requested_parameters(mocked_ultra_camera):
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(exposure=-1)
+    client.set_camera_parameters.side_effect = bp.exceptions.ResponseTimeout("no reply")
+    with pytest.raises(bp.exceptions.ResponseTimeout):
+        mocked_ultra_camera.set_exposure(200)
+
+    client.set_camera_parameters.side_effect = None
+    mocked_ultra_camera.set_whitebalance(3400)
+
+    assert _sent_parameters(mocked_ultra_camera)[-1].exposure == -1
+
+
+def test_configure_starts_from_the_requested_parameters(mocked_ultra_camera):
+    """configure() builds on the earlier writes, not on a report that may lag them."""
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(exposure=-1)
+    mocked_ultra_camera.set_exposure(200)
+
+    with mocked_ultra_camera.configure() as params:
+        assert params.exposure == 200
+        params.whitebalance = 3400
+
+    sent = _sent_parameters(mocked_ultra_camera)[-1]
+    assert sent.exposure == 200
+    assert sent.white_balance == 3400
+    client.get_camera_parameters.assert_called_once()
+
+    mocked_ultra_camera.set_hue(10)
+    assert _sent_parameters(mocked_ultra_camera)[-1].white_balance == 3400
+
+
+def test_configure_that_raises_leaves_later_setters_unaffected(mocked_ultra_camera):
+    client = mocked_ultra_camera._parent_drone._req_rep_client
+    client.get_camera_parameters.return_value = bp.CameraParameters(exposure=-1)
+
+    with pytest.raises(ValueError):
+        with mocked_ultra_camera.configure() as params:
+            params.exposure = 200
+            raise ValueError("abort")
+    mocked_ultra_camera.set_whitebalance(3400)
+
+    assert _sent_parameters(mocked_ultra_camera)[-1].exposure == -1
+
+
+def test_disconnect_forgets_the_requested_parameters(mocked_drone: Drone):
+    """A new connection reads the parameters from the drone again."""
+    mocked_drone._req_rep_client.get_camera_parameters.return_value = bp.CameraParameters()
+    mocked_drone.camera.set_exposure(200)
+    assert mocked_drone.camera._requested_parameters is not None
+
+    mocked_drone.disconnect()
+
+    assert mocked_drone.camera._requested_parameters is None
 
 
 # (SDK accessor name, protobuf field name) for the fields whose names diverge
