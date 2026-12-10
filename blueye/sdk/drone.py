@@ -44,6 +44,7 @@ from .cv_models import CvModels
 from .logs import LegacyLogs, Logs
 from .mission import Mission
 from .motion import Motion
+from .positioning import Positioning
 from .utils import (
     deprecated_property,
     describe_enum,
@@ -372,6 +373,10 @@ class Drone:
         See [`Telemetry`][blueye.sdk.drone.Telemetry]."""
         self.mission = Mission(self)
         """Loading and running missions, see [`Mission`][blueye.sdk.mission.Mission]."""
+        self.positioning = Positioning(self)
+        """The position estimate, its resets and the navigation sensors' status.
+
+        See [`Positioning`][blueye.sdk.positioning.Positioning]."""
         self.cv_models = CvModels(self)
         """Computer vision models installed on the drone.
 

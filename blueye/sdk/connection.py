@@ -526,6 +526,37 @@ class CtrlClient(threading.Thread):
         msg = blueye.protocol.ClearMissionCtrl()
         self._messages_to_send.put(msg)
 
+    def reset_position(self, settings: blueye.protocol.ResetPositionSettings):
+        """Reset the position estimate.
+
+        Args:
+            settings (blueye.protocol.ResetPositionSettings): The heading and the coordinate
+                the estimate starts from, and the heading mode it runs in afterwards.
+        """
+        self._messages_to_send.put(blueye.protocol.ResetPositionCtrl(settings=settings))
+
+    def reset_odometer(self):
+        """Set the odometer in the position estimate back to zero."""
+        self._messages_to_send.put(blueye.protocol.ResetOdometerCtrl())
+
+    def calibrate_dvl_gyro(self):
+        """Ask the DVL to calibrate its gyro."""
+        self._messages_to_send.put(blueye.protocol.CalibrateDvlGyroCtrl())
+
+    def set_pinger_direction(
+        self, direction: blueye.protocol.PingerConfiguration.MountingDirection
+    ):
+        """Tell the drone which way the Ping sonar is mounted.
+
+        Args:
+            direction (blueye.protocol.PingerConfiguration.MountingDirection): Forwards or
+                downwards.
+        """
+        msg = blueye.protocol.PingerConfigurationCtrl(
+            configuration={"mounting_direction": direction}
+        )
+        self._messages_to_send.put(msg)
+
     def set_multibeam_servo_angle(self, angle: float) -> None:
         """Set the angle of the servo on the multibeam skid.
 
@@ -873,6 +904,21 @@ class ReqRepClient(threading.Thread):
             frequency=frequency,
         )
         return self._send_request_get_response(request, blueye.protocol.SetLogFrequencyRep, timeout)
+
+    def set_heading_mode(
+        self, heading_mode: blueye.protocol.HeadingMode, timeout: float = 0.05
+    ) -> blueye.protocol.SetHeadingModeRep:
+        """Set the heading the position estimate dead reckons with.
+
+        Args:
+            heading_mode (blueye.protocol.HeadingMode): Magnetic compass or gyro.
+            timeout (float, optional): The timeout for the response.
+
+        Returns:
+            The set heading mode response, which is empty.
+        """
+        request = blueye.protocol.SetHeadingModeReq(heading_mode=heading_mode)
+        return self._send_request_get_response(request, blueye.protocol.SetHeadingModeRep, timeout)
 
     def get_telemetry_msg(
         self, msg: proto.message.MessageMeta | str, timeout: float = 0.05

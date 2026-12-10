@@ -23,7 +23,7 @@ def _gated_versions() -> set[str]:
 
 
 def test_the_gates_are_found():
-    assert {"4.4", "5.0.0", "5.1.0", "5.2"} <= _gated_versions()
+    assert {"4.3", "4.4", "5.0.0", "5.1.0", "5.2"} <= _gated_versions()
 
 
 def test_no_gate_is_below_the_minimum():
