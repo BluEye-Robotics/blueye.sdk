@@ -1,10 +1,12 @@
 import logging
 import logging.handlers
 
-import blueye.protocol as bp
-
 from blueye.sdk import Drone
-from blueye.sdk.mission import prepare_new_mission
+from blueye.sdk.mission import (
+    create_tilt_camera_instruction,
+    create_wait_instruction,
+    prepare_new_mission,
+)
 
 # Publish runtime logs over TCP (including mission status notifications)
 logger = logging.getLogger("blueye.sdk")
@@ -14,11 +16,12 @@ socket_handler = logging.handlers.SocketHandler(
 )
 logger.addHandler(socket_handler)
 
-# Create some instructions for the mission
-tilt_camera_center = bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": 0.0}})
-tilt_camera_top = bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": 30.0}})
-tilt_camera_bottom = bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": -30.0}})
-wait = bp.Instruction(wait_for_command={"wait_for_seconds": 4})
+# Create some instructions for the mission. The drone does not wait for the camera to reach the
+# angle, so each tilt is followed by a wait.
+tilt_camera_center = create_tilt_camera_instruction(0)
+tilt_camera_top = create_tilt_camera_instruction(30)
+tilt_camera_bottom = create_tilt_camera_instruction(-30)
+wait = create_wait_instruction(4)
 
 # Create a mission with the instructions
 mission = prepare_new_mission(
