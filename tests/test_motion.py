@@ -239,3 +239,55 @@ def test_stop_input_without_zero_sends_nothing(mocked_drone):
     mocked_drone.motion._stop_input(zero=False)
     mocked_drone.motion.set_surge(0.5)
     ctrl.set_motion_input.assert_not_called()
+
+
+def _seed_control_mode(drone, **modes):
+    drone._telemetry_watcher._state[bp.ControlModeTel] = bp.ControlModeTel.serialize(
+        bp.ControlModeTel(state=bp.ControlMode(**modes))
+    )
+
+
+def test_auto_pilot_states_are_none_on_missing_telemetry(mocked_drone):
+    assert mocked_drone.motion.is_auto_pilot_surge_yaw_active() is None
+    assert mocked_drone.motion.is_auto_pilot_heave_active() is None
+
+
+def test_auto_pilot_surge_yaw_state(mocked_drone):
+    _seed_control_mode(mocked_drone, auto_pilot_surge_yaw=True)
+    assert mocked_drone.motion.is_auto_pilot_surge_yaw_active() is True
+    assert mocked_drone.motion.is_auto_pilot_heave_active() is False
+
+
+def test_auto_pilot_heave_state(mocked_drone):
+    _seed_control_mode(mocked_drone, auto_pilot_heave=True)
+    assert mocked_drone.motion.is_auto_pilot_heave_active() is True
+    assert mocked_drone.motion.is_auto_pilot_surge_yaw_active() is False
+
+
+def test_disengage_auto_pilot_sends_the_request(mocked_drone):
+    mocked_drone.motion.disengage_auto_pilot()
+    mocked_drone._ctrl_client.disable_mission_auto_pilot.assert_called_once_with()
+
+
+def test_motion_has_no_method_that_enables_the_auto_pilot(mocked_drone):
+    assert not [name for name in dir(mocked_drone.motion) if "enable_auto_pilot" in name]
+
+
+def test_get_reference(mocked_drone):
+    assert mocked_drone.motion.get_reference() is None
+    mocked_drone._telemetry_watcher._state[bp.ReferenceTel] = bp.ReferenceTel.serialize(
+        bp.ReferenceTel(reference={"depth": 2.5, "heading": 90, "altitude": 1.5})
+    )
+    reference = mocked_drone.motion.get_reference()
+    assert (reference.depth, reference.heading, reference.altitude) == (2.5, 90, 1.5)
+
+
+def test_get_controller_health(mocked_drone):
+    assert mocked_drone.motion.get_controller_health() is None
+    mocked_drone._telemetry_watcher._state[bp.ControllerHealthTel] = (
+        bp.ControllerHealthTel.serialize(
+            bp.ControllerHealthTel(controller_health={"depth_error": 0.5, "heading_health": 1})
+        )
+    )
+    health = mocked_drone.motion.get_controller_health()
+    assert (health.depth_error, health.heading_health) == (0.5, 1)

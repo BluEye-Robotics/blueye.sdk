@@ -19,6 +19,21 @@ def test_set_pilot_position_queues_message(ctrl_client):
     assert (msg.position.latitude, msg.position.longitude) == (63.4415, 10.4174)
 
 
+def test_disable_mission_auto_pilot_queues_both_messages(ctrl_client):
+    ctrl_client.disable_mission_auto_pilot()
+    surge_yaw = ctrl_client._messages_to_send.get_nowait()
+    heave = ctrl_client._messages_to_send.get_nowait()
+    assert isinstance(surge_yaw, bp.AutoPilotSurgeYawCtrl)
+    assert isinstance(heave, bp.AutoPilotHeaveCtrl)
+    assert surge_yaw.state.enabled is False
+    assert heave.state.enabled is False
+    # The enabled flag is false, so the state has to be sent as present to be told from no state
+    assert "state" in bp.AutoPilotSurgeYawCtrl.deserialize(
+        bp.AutoPilotSurgeYawCtrl.serialize(surge_yaw)
+    )
+    assert "state" in bp.AutoPilotHeaveCtrl.deserialize(bp.AutoPilotHeaveCtrl.serialize(heave))
+
+
 def test_set_turbidity_filter_queues_message(ctrl_client):
     ctrl_client.set_turbidity_filter(True, 0.5)
     msg = ctrl_client._messages_to_send.get_nowait()
