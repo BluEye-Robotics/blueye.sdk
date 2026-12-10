@@ -644,6 +644,134 @@ class SkidServo(Peripheral):
             return telemetry_msg.set_point
 
 
+class Dvl(Peripheral):
+    """
+    Represents a Doppler velocity log (DVL) connected to a guest port on the Blueye drone.
+
+    A DVL measures the drone's velocity over the seabed and its altitude above it. The drone
+    builds its position estimate on the velocity, see
+    [`Positioning`][blueye.sdk.positioning.Positioning], and reports the altitude in
+    [`Drone.get_altitude`][blueye.sdk.drone.Drone.get_altitude]. This class reads the DVL's
+    own measurement and holds the commands that concern the DVL. The drone supports the Water
+    Linked A50, A50-600 and A100, the Nortek Nucleus 1000 and the Cerulean Tracker 650. The
+    protocol has no message for a DVL's range or ping rate, so those cannot be set from here.
+    """
+
+    _WATERLINKED = frozenset(
+        {
+            bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A50,
+            bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A50_600,
+            bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_WATERLINKED_DVL_A100,
+        }
+    )
+    _DEVICE_IDS = _WATERLINKED | {
+        bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_NORTEK_NUCLEUS_1000,
+        bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_CERULEAN_TRACKER_650,
+    }
+
+    def __init__(
+        self, parent_drone: "Drone", port_number: bp.GuestPortNumber, device: bp.GuestPortDevice
+    ):
+        """Initialize the Dvl class.
+
+        Args:
+            parent_drone (Drone): The parent drone instance.
+            port_number (bp.GuestPortNumber): The guest port number.
+            device (bp.GuestPortDevice): The guest port device.
+        """
+        Peripheral.__init__(self, parent_drone, port_number, device)
+
+    def get_velocity(self) -> Optional[bp.DvlVelocity]:
+        """Get the latest velocity measurement from the DVL.
+
+        The message carries the `velocity` in m/s with x forwards, y to the left and z
+        downwards, the figure of merit `fom` that says how accurate the velocity is, also in
+        m/s, the time since the previous measurement in `delta_time`, and one `transducers`
+        entry per beam with its velocity, distance, validity and signal strength.
+
+        The drone publishes the measurement once every five seconds, however often the DVL
+        pings. Raise the rate with
+        [`set_velocity_rate`][blueye.sdk.guestport.Dvl.set_velocity_rate] to follow it.
+
+        Returns:
+            The velocity measurement, or None if the drone has not reported one.
+        """
+        velocity_tel = self.parent_drone.telemetry.get(bp.DvlVelocityTel)
+        if velocity_tel is None:
+            return None
+        return velocity_tel.dvl_velocity
+
+    def is_water_tracking(self) -> Optional[bool]:
+        """Check whether the DVL measures its velocity against the water.
+
+        A DVL that cannot see the seabed can track particles in the water instead. The velocity
+        is then relative to the water, which moves with the current. Drones running Blunux
+        older than 4.5 always report False, and so does the Cerulean Tracker 650.
+
+        Returns:
+            True while the DVL tracks the water, False while it tracks the seabed, or None if
+            the drone has not reported a measurement.
+        """
+        velocity = self.get_velocity()
+        if velocity is None:
+            return None
+        return velocity.is_water_tracking
+
+    def set_velocity_rate(self, frequency: float):
+        """Set how often the drone publishes the DVL's velocity measurement.
+
+        This is the publish frequency of `DvlVelocityTel`, see
+        [`set_msg_publish_frequency`][blueye.sdk.drone.Telemetry.set_msg_publish_frequency]:
+        every connected client gets the new rate, and it stays until the drone reboots. The
+        drone starts at 0.2 Hz. A rate above what the DVL pings at repeats measurements.
+
+        Args:
+            frequency (float): The frequency in Hz. Must be greater than 0 and at most 100.
+
+        Raises:
+            ValueError: If the frequency is not greater than 0 and at most 100 Hz.
+            RuntimeError: If the drone refuses to change the frequency.
+        """
+        self.parent_drone.telemetry.set_msg_publish_frequency(bp.DvlVelocityTel, frequency)
+
+    def calibrate_gyro(self):
+        """Calibrate the gyro in a Water Linked DVL.
+
+        In gyro heading mode the drone can take its heading from the DVL's gyro, see
+        [`set_heading_mode`][blueye.sdk.guestport.Dvl.set_heading_mode], and the gyro drifts
+        less once calibrated. Let the DVL reach its working temperature in the water, then
+        place the drone on solid ground and keep it still while calibrating. The DVL keeps the
+        calibration, so it is not needed before every dive. The drone does not report the
+        result.
+
+        Raises:
+            RuntimeError: If the DVL is not a Water Linked A50, A50-600 or A100. The others
+                have no such calibration.
+        """
+        if self.device_id not in self._WATERLINKED:
+            raise RuntimeError(
+                f"Only the Water Linked DVLs have a gyro calibration, this is a "
+                f"{describe_enum(self.device_id)}"
+            )
+        self.parent_drone.positioning.calibrate_dvl_gyro()
+
+    def set_heading_mode(self, heading_mode: bp.HeadingMode):
+        """Choose the heading the drone dead reckons with on the DVL's velocity.
+
+        The same setting as
+        [`Positioning.set_heading_mode`][blueye.sdk.positioning.Positioning.set_heading_mode],
+        which describes the two modes.
+
+        Args:
+            heading_mode (bp.HeadingMode): Magnetic compass or gyro only.
+
+        Raises:
+            ValueError: If the heading mode is not one of the two.
+            RuntimeError: If the connected drone is running a Blunux version older than 4.3.
+        """
+        self.parent_drone.positioning.set_heading_mode(heading_mode)
+
+
 def device_to_peripheral(
     parent_drone: "Drone", port_number: bp.GuestPortNumber, device: bp.GuestPortDevice
 ) -> Peripheral:
@@ -683,6 +811,8 @@ def device_to_peripheral(
         peripheral = GenericServo(parent_drone, port_number, device)
     elif device.device_id in SkidServo._ANGLE_LIMITS:
         peripheral = SkidServo(parent_drone, port_number, device)
+    elif device.device_id in Dvl._DEVICE_IDS:
+        peripheral = Dvl(parent_drone, port_number, device)
     else:
         peripheral = Peripheral(parent_drone, port_number, device)
     return peripheral
