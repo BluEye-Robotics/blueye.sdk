@@ -286,6 +286,34 @@ class CtrlClient(threading.Thread):
             logger.warning("Control messages were still queued when the connection was closed")
         self._exit_flag.set()
 
+    def send(self, msg: proto.message.Message):
+        """Queue a control message for sending.
+
+        The methods below build the message for the features the SDK wraps. This one takes any
+        control message from `blueye.protocol`, for the features it does not.
+
+        Args:
+            msg (proto.message.Message): An instance of a `blueye.protocol` message whose name
+                ends in `Ctrl`, such as `blueye.protocol.ResetOdometerCtrl()`.
+
+        Raises:
+            TypeError: If `msg` is not a control message instance. The drone drops everything
+                else without a word, so the mistake is caught here.
+        """
+        if not isinstance(msg, proto.message.Message):
+            raise TypeError(
+                f"Expected an instance of a blueye.protocol control message, got {msg!r}"
+            )
+        name = msg._pb.DESCRIPTOR.full_name
+        if not name.startswith("blueye.protocol.") or not name.endswith("Ctrl"):
+            raise TypeError(
+                f"{name} is not a control message. Control messages are the blueye.protocol "
+                "messages with names ending in Ctrl"
+            )
+        # A copy, so that the caller can change and send the same object again while this one
+        # still waits for the thread
+        self._messages_to_send.put(type(msg).deserialize(type(msg).serialize(msg)))
+
     def set_lights(self, value: float):
         """Set the intensity of the lights.
 
@@ -814,6 +842,46 @@ class ReqRepClient(threading.Thread):
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+    def request(
+        self,
+        request: proto.message.Message,
+        response_type: Optional[proto.message.MessageMeta] = None,
+        timeout: Optional[float] = None,
+    ) -> proto.message.Message:
+        """Send any request message and return the drone's reply.
+
+        Args:
+            request (proto.message.Message): An instance of a `blueye.protocol` request message,
+                such as `blueye.protocol.GetBatteryReq()`.
+            response_type (proto.message.MessageMeta, optional): The reply type to expect. Left
+                out, it is the message named like the request with `Rep` in place of `Req`,
+                which holds for every request in `blueye.protocol`.
+            timeout (float, optional): Seconds to wait for the response. Left out, the drone's
+                `request_timeout` is used.
+
+        Returns:
+            The reply, an instance of the reply type.
+
+        Raises:
+            TypeError: If `request` is not a message instance.
+            ValueError: If the reply type cannot be found from the name of the request.
+            blueye.protocol.exceptions.ResponseTimeout: If no response is received before the timeout.
+            RequestFailed: If the drone answers with its empty error reply.
+            UnexpectedResponse: If the drone answers with a reply of another type.
+        """
+        if not isinstance(request, proto.message.Message):
+            raise TypeError(
+                f"Expected an instance of a blueye.protocol request message, got {request!r}"
+            )
+        if response_type is None:
+            name = type(request).__name__
+            response_type = getattr(blueye.protocol, name[:-3] + "Rep", None)
+            if not name.endswith("Req") or type(response_type) is not proto.message.MessageMeta:
+                raise ValueError(
+                    f"Could not find the reply type of {name} from its name, pass response_type"
+                )
+        return self._send_request_get_response(request, response_type, timeout)
 
     def ping(self, timeout: Optional[float] = None) -> blueye.protocol.PingRep:
         """Send a ping request to the drone.

@@ -210,3 +210,42 @@ def test_reply_that_cannot_be_parsed_raises_in_the_caller_and_the_thread_carries
 
     fake_drone.answer = ping_reply
     assert isinstance(client.ping(), bp.PingRep)
+
+
+def test_request_finds_the_reply_type_from_the_name_of_the_request(client):
+    assert isinstance(client.request(bp.PingReq()), bp.PingRep)
+
+
+def test_request_takes_the_reply_type_and_the_timeout(mocker):
+    client = ReqRepClient.__new__(ReqRepClient)
+    send = mocker.patch.object(client, "_send_request_get_response")
+
+    client.request(bp.GetBatteryReq(), bp.PingRep, timeout=3)
+
+    request, response_type, timeout = send.call_args.args
+    assert isinstance(request, bp.GetBatteryReq)
+    assert response_type is bp.PingRep
+    assert timeout == 3
+
+
+def test_every_request_in_the_protocol_has_a_reply_type_the_name_gives():
+    """Drone.request() documents that the reply type never has to be passed."""
+    client = ReqRepClient.__new__(ReqRepClient)
+    client._send_request_get_response = lambda request, response_type, timeout: response_type
+    request_names = [name for name in dir(bp) if name.endswith("Req")]
+    assert len(request_names) > 20
+    for name in request_names:
+        assert client.request(getattr(bp, name)()) is getattr(bp, name[:-3] + "Rep")
+
+
+@pytest.mark.parametrize("not_a_request", [bp.PingReq, "PingReq", None])
+def test_request_refuses_what_is_not_a_message_instance(not_a_request):
+    client = ReqRepClient.__new__(ReqRepClient)
+    with pytest.raises(TypeError):
+        client.request(not_a_request)
+
+
+def test_request_without_a_reply_type_to_find_asks_for_one():
+    client = ReqRepClient.__new__(ReqRepClient)
+    with pytest.raises(ValueError, match="response_type"):
+        client.request(bp.LightsCtrl())
