@@ -32,7 +32,8 @@ def drone_model(real_drone) -> bp.Model:
     return bp.Model.MODEL_UNSPECIFIED
 
 
-# The HTTP drone_info reply of an X3 on Blunux 3.2, which the plain mocked_drone is built from.
+# The HTTP drone_info reply of an X3 on Blunux 4.2.6, the oldest version the SDK connects to.
+# The plain mocked_drone is built from it.
 DRONE_INFO_X3 = {
     "commit_id_csys": "299238949a",
     "features": "tilt",
@@ -43,7 +44,7 @@ DRONE_INFO_X3 = {
     "model_url": "https://www.blueyerobotics.com",
     "operating_system": "blunux",
     "serial_number": "BYEDP230000",
-    "sw_version": "3.2.62-honister-master",
+    "sw_version": "4.2.6-styhead-master",
 }
 
 # The reply of an X7 on Blunux 5.0. Newer drones report the model name without the "Blueye"
@@ -132,7 +133,14 @@ def mocked_watchdog_publisher(mocker):
 
 @pytest.fixture
 def mocked_req_rep_client(mocker):
-    return mocker.patch("blueye.sdk.drone.ReqRepClient", autospec=True)
+    """The request-reply client, mocked.
+
+    A telemetry message that has not been received is requested from the drone, so the client
+    answers with an empty reply, as a drone that has not published the message would.
+    """
+    client = mocker.patch("blueye.sdk.drone.ReqRepClient", autospec=True)
+    client.return_value.get_telemetry_msg.return_value = bp.GetTelemetryRep()
+    return client
 
 
 def _mock_drone_replies(drone: blueye.sdk.Drone):
@@ -218,11 +226,7 @@ def mocked_drone_x7(
     carries both packs. Both messages are in place before the drone connects, so connect()
     discovers the peripherals from the drone info the way it does on a real drone.
 
-    On Blunux 3.3 and newer a telemetry message that has not been received is requested from
-    the drone, so the request client answers with an empty reply for the messages that are not
-    seeded here, as a drone that has not published them would.
     """
-    mocked_req_rep_client.return_value.get_telemetry_msg.return_value = bp.GetTelemetryRep()
     state = mocked_telemetry_client.return_value._state
     _seed_telemetry(
         state,
