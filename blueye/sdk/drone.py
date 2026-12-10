@@ -47,6 +47,7 @@ from .cv_models import CvModels
 from .logs import LegacyLogs, Logs
 from .mission import Mission
 from .motion import Motion
+from .storage import Storage
 from .utils import (
     deprecated_property,
     describe_enum,
@@ -410,6 +411,10 @@ class Drone:
         """Computer vision models installed on the drone.
 
         See [`CvModels`][blueye.sdk.cv_models.CvModels]."""
+        self.storage = Storage(self)
+        """Free space, the USB drive and the storage settings.
+
+        See [`Storage`][blueye.sdk.storage.Storage]."""
         self.connected = False
         """Whether the drone is connected.
 

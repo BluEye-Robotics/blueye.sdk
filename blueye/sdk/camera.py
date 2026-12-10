@@ -1085,16 +1085,31 @@ class Camera:
         else:
             return record_state.main_is_recording
 
-    def set_recording(self, start_recording: bool):
+    def set_recording(
+        self,
+        start_recording: bool,
+        storage_location: Optional[blueye.protocol.StorageLocation] = None,
+    ):
         """Set the camera recording state.
 
         Args:
             start_recording (bool): Set to True to start a recording, set to False to stop the
                                     current recording.
+            storage_location (blueye.protocol.StorageLocation, optional): Where the drone
+                writes the recording: `STORAGE_LOCATION_INTERNAL` or
+                `STORAGE_LOCATION_REMOVABLE`, the USB drive. Left out, the SDK chooses as the
+                Blueye app does, see
+                [`get_default_location`][blueye.sdk.storage.Storage.get_default_location]. A
+                camera that is already recording stays where it is. The drone writes to its
+                internal storage when the removable location is asked for and no drive is
+                mounted, and
+                [`get_recording_storage_location`][blueye.sdk.camera.Camera.get_recording_storage_location]
+                tells where the recording went.
 
         Raises:
             RuntimeError: If a recording is started while the drone's storage settings have
-                videos switched off, in which case the drone would not record.
+                videos switched off, in which case the drone would not record. Also if the
+                removable location is asked for on Blunux older than 4.6.
         """
         if start_recording and self._parent_drone._media_is_enabled("videos") is False:
             raise RuntimeError(
@@ -1105,6 +1120,7 @@ class Camera:
         if record_state is None:
             logger.warning("Unable to set recording state, no record state telemetry received")
             return
+        storage_location = self._parent_drone.storage._resolve_location(storage_location)
         # The drone applies all three recorders from one message, so the other camera and the
         # multibeam are sent as they are, from the latest RecordStateTel
         if self._is_guestport_camera:
@@ -1112,13 +1128,55 @@ class Camera:
                 record_state.main_is_recording,
                 start_recording,
                 record_state.multibeam_is_recording,
+                storage_location=storage_location,
             )
         else:
             self._parent_drone._ctrl_client.set_recording_state(
                 start_recording,
                 record_state.guestport_is_recording,
                 record_state.multibeam_is_recording,
+                storage_location=storage_location,
             )
+
+    def get_recording_storage_location(self) -> Optional[blueye.protocol.StorageLocation]:
+        """Get where the drone writes the camera's current recording.
+
+        Needs Blunux 4.6. Older drones record to their internal storage and report
+        unspecified.
+
+        Returns:
+            `STORAGE_LOCATION_INTERNAL` or `STORAGE_LOCATION_REMOVABLE` while the camera
+            records, with the location the drone ended up using.
+            `STORAGE_LOCATION_UNSPECIFIED` while it does not record, and for a recording a
+            mission started, which goes to the internal storage. None if the SDK hasn't
+            received a RecordState telemetry message.
+        """
+        record_state = self._get_record_state()
+        if record_state is None:
+            return None
+        if self._is_guestport_camera:
+            return record_state.guestport_storage_location
+        else:
+            return record_state.main_storage_location
+
+    def get_recording_fps(self) -> Optional[float]:
+        """Get the frame rate the drone measures for the camera's video.
+
+        [`get_framerate`][blueye.sdk.camera.Camera.get_framerate] is the rate the camera is
+        set to. This is the rate the drone counts, which shows whether a recording gets
+        every frame.
+
+        Returns:
+            The measured frames per second. None if the SDK hasn't received a RecordState
+            telemetry message.
+        """
+        record_state = self._get_record_state()
+        if record_state is None:
+            return None
+        if self._is_guestport_camera:
+            return record_state.guestport_fps
+        else:
+            return record_state.main_fps
 
     is_recording = deprecated_property("is_recording_active", "set_recording")
 
@@ -2184,8 +2242,8 @@ class Camera:
             return f"rtsp://{host}:8555/guestport_cam"
         return f"rtsp://{host}:8554/test"
 
-    def take_picture(self):
-        """Take a still picture and store it locally on the drone.
+    def take_picture(self, storage_location: Optional[blueye.protocol.StorageLocation] = None):
+        """Take a still picture and store it on the drone.
 
         The picture command has no camera selector: the drone captures from the main camera and,
         if a guest port camera is attached, from that camera too, whichever `Camera` object the
@@ -2194,13 +2252,24 @@ class Camera:
 
         These pictures can be downloaded with the Blueye App, or by any WebDAV compatible client.
 
+        Args:
+            storage_location (blueye.protocol.StorageLocation, optional): Where the drone
+                writes the picture: `STORAGE_LOCATION_INTERNAL` or
+                `STORAGE_LOCATION_REMOVABLE`, the USB drive. Left out, the SDK chooses as the
+                Blueye app does, see
+                [`get_default_location`][blueye.sdk.storage.Storage.get_default_location]. The
+                drone writes to its internal storage when the removable location is asked for
+                and no drive is mounted.
+
         Raises:
             RuntimeError: If the drone's storage settings have images switched off, in which case
-                the drone would drop the picture.
+                the drone would drop the picture. Also if the removable location is asked for
+                on Blunux older than 4.6.
         """
         if self._parent_drone._media_is_enabled("images") is False:
             raise RuntimeError(
                 "The drone's storage settings have images switched off, so it would drop the "
                 "picture. Enable images under the drone's storage settings in the Blueye app."
             )
-        self._parent_drone._ctrl_client.take_still_picture()
+        storage_location = self._parent_drone.storage._resolve_location(storage_location)
+        self._parent_drone._ctrl_client.take_still_picture(storage_location=storage_location)
