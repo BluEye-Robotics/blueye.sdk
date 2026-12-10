@@ -86,6 +86,9 @@ def test_motion_is_sent_when_in_control(mocked_drone, method, args):
     assert mocked_drone.in_control is True
     mocked_drone._ctrl_client.reset_mock()
     getattr(mocked_drone.motion, method)(*args)
+    if not mocked_drone._ctrl_client.method_calls:
+        # A setpoint, which goes out with the publisher's next period
+        mocked_drone.motion._publish_setpoint()
     assert len(mocked_drone._ctrl_client.method_calls) == 1
 
 

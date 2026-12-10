@@ -440,6 +440,7 @@ class TestControlChangeOrdering:
         drone._req_rep_client.connect_client.return_value = _registration(2, 2)
         drone.on_control_changed(lambda in_control: in_control and drone.motion.set_surge(0.5))
         drone._check_connection()
+        drone.motion._publish_setpoint()
         surges = [call.args[0] for call in drone._ctrl_client.set_motion_input.call_args_list]
         assert surges == [0, 0.5]
 
@@ -450,6 +451,7 @@ class TestControlChangeOrdering:
         )
         blueye.sdk.drone.CtrlClient.return_value.set_motion_input.reset_mock()
         mocked_drone.connect()
+        mocked_drone.motion._publish_setpoint()
         ctrl = mocked_drone._ctrl_client
         surges = [call.args[0] for call in ctrl.set_motion_input.call_args_list]
         assert surges == [0, 0, 0.5]
@@ -602,6 +604,7 @@ class TestSetpointsAfterLosingControl:
         assert drone.in_control is True
         drone._ctrl_client.set_motion_input.reset_mock()
         drone.motion.set_surge(0.5)
+        drone.motion._publish_setpoint()
         drone._ctrl_client.set_motion_input.assert_called_once_with(
             0.5, 0, 0, 0, 0, 0, roll=0, pitch=0
         )
@@ -673,6 +676,7 @@ class TestZeroOnGainingControl:
             lambda in_control: order.append("callback") or waiting.motion.set_surge(0.5)
         )
         _publish(waiting, _client_list(2, _client(2, SDK_INFO)))
+        waiting.motion._publish_setpoint()
         assert order == [0, "callback", 0.5]
 
     def test_a_list_that_changes_nothing_sends_nothing(self, waiting):

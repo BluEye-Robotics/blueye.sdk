@@ -101,6 +101,9 @@ def mocked_requests_x7(requests_mock):
 
 @pytest.fixture
 def mocked_ctrl_client(mocker):
+    # The motion input publisher would call the mocked client 20 times a second. Tests that
+    # want a period to pass call drone.motion._publish_setpoint().
+    mocker.patch("blueye.sdk.drone.MotionInputPublisher", autospec=True)
     return mocker.patch("blueye.sdk.drone.CtrlClient", autospec=True)
 
 
