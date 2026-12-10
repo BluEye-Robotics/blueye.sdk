@@ -3,7 +3,7 @@ import math
 import time
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 import blueye.protocol as bp
 from packaging import version
@@ -985,6 +985,59 @@ class Multibeam(Peripheral):
         if record_state_tel is None:
             return None
         return record_state_tel.record_state.multibeam_is_recording
+
+    def add_ping_callback(
+        self,
+        callback: Callable[[str, bp.MultibeamPingTel], None],
+        raw: bool = False,
+        **kwargs: Any,
+    ) -> str:
+        """Register a function to call with every sonar ping.
+
+        The sonar driver publishes `MultibeamPingTel` on a port of its own, which the SDK
+        listens to while a multibeam sonar is discovered. This is the same as
+        [`add_msg_callback`][blueye.sdk.drone.Telemetry.add_msg_callback] with
+        `[blueye.protocol.MultibeamPingTel]` as the filter.
+
+        A ping holds a few hundred kilobytes and the sonar sends up to 40 a second, so the
+        callback should return quickly. While it is busy the SDK keeps two pings waiting and
+        the drone drops the ones after that.
+
+        Args:
+            callback (Callable[[str, bp.MultibeamPingTel], None]): Called with the message type
+                name and the message, on the thread that receives the pings.
+            raw (bool, optional): Pass the serialized message instead of the deserialized one.
+            **kwargs: Additional keyword arguments to pass to the callback.
+
+        Returns:
+            The ID of the callback, for
+            [`remove_ping_callback`][blueye.sdk.guestport.Multibeam.remove_ping_callback].
+        """
+        return self.parent_drone.telemetry.add_msg_callback(
+            [bp.MultibeamPingTel], callback, raw=raw, **kwargs
+        )
+
+    def remove_ping_callback(self, callback_id: str):
+        """Remove a ping callback.
+
+        Args:
+            callback_id (str): The ID `add_ping_callback` returned.
+        """
+        self.parent_drone.telemetry.remove_msg_callback(callback_id)
+
+    def get_ping(self) -> Optional[bp.MultibeamPing]:
+        """Get the latest sonar ping.
+
+        `ping_data` holds `number_of_ranges` rows of `step` bytes, nearest range first, with
+        one echo intensity for each of the `number_of_beams` bearings in `bearings`.
+
+        Returns:
+            The ping, or None if none has been received in this connection.
+        """
+        telemetry_msg = self.parent_drone.telemetry.get(bp.MultibeamPingTel)
+        if telemetry_msg is None:
+            return None
+        return telemetry_msg.ping
 
     def get_color_filter(self) -> Optional[bytes]:
         """Get the colour palette the drone renders the sonar image with.

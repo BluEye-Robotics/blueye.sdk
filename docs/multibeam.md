@@ -95,6 +95,37 @@ drone.skid_servo.set_angle(-15)
 
 See [Servo](peripherals.md#servo) for the range of each servo.
 
+## Ping data
+
+Each ping the sonar sends is a `MultibeamPingTel` message. [`add_ping_callback`][blueye.sdk.guestport.Multibeam.add_ping_callback] calls a function with every ping, and [`get_ping`][blueye.sdk.guestport.Multibeam.get_ping] returns the latest one:
+
+```python
+import time
+
+import blueye.protocol as bp
+import numpy as np
+
+
+def on_ping(msg_type: str, msg: bp.MultibeamPingTel):
+    ping = msg.ping
+    rows = np.frombuffer(ping.ping_data, dtype=np.uint8).reshape(ping.number_of_ranges, ping.step)
+    echoes = rows[:, : ping.number_of_beams]
+    print(f"{ping.range_:.1f} m, strongest echo {echoes.max()}")
+
+
+drone.multibeam.activate()
+callback_id = drone.multibeam.add_ping_callback(on_ping)
+time.sleep(10)
+drone.multibeam.remove_ping_callback(callback_id)
+drone.multibeam.deactivate()
+```
+
+`ping_data` holds `number_of_ranges` rows of `step` bytes, the nearest range first. Each row has one echo intensity, 0 to 255, for each of the `number_of_beams` beams, and `bearings` gives the angle of each beam in degrees. `range_` is the range the ping covers in metres. The ping also carries the sonar's frequency and the speed of sound it used. `gain` in a ping is in percent, 0 to 100, while the configuration takes 0 to 1.
+
+The pings come on their own port, 5558, and the SDK receives them on a thread of its own. A ping is a few hundred kilobytes and the sonar sends up to 40 a second, so keep the callback short. While it is busy the SDK keeps two pings waiting and the rest are dropped. See [Subscribing to a telemetry message](telemetry-callback.md#sonar-pings).
+
+To get the pings without the SDK, subscribe a ZeroMQ `SUB` socket to `tcp://192.168.1.101:5558`. Each message has two frames: the type name, `blueye.protocol.MultibeamPingTel`, and the serialized message.
+
 ## Sonar image
 
 The X3 Ultra and X7 render the sonar image and stream it as video, see [Live video streams](video/streams.md#multibeam-sonar-stream). From Blunux 5.2 [`set_color_filter`][blueye.sdk.guestport.Multibeam.set_color_filter] sets the palette of that image. A palette is 768 bytes: a red, a green and a blue byte for each of the 256 echo intensities, weakest echo first.
