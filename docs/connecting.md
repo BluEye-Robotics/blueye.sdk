@@ -26,6 +26,7 @@ The default `Drone()` connection is eligible for control. If nobody holds contro
 | `client_info=...` | Supply a [`blueye.protocol.ClientInfo`][blueye.protocol.types.message_formats.ClientInfo]; otherwise the SDK identifies itself using its version, OS and hostname. |
 | `request_timeout=2.0` | Seconds to wait for the drone to answer a request, see [Requests and their timeout](#requests-and-their-timeout). |
 | `auto_reconnect=True` | Register with the drone again when it has dropped this client, see [When the link drops](#when-the-link-drops). |
+| `allow_actuation_without_control=True` | Send motion input also while this client is not in control, see [Observers](#observers). |
 | `auto_connect=False` | Construct the object without connecting; call `connect()` later. |
 
 `connect_as_observer`, notification logging and the other connection options must be passed to `connect()` itself when using `auto_connect=False`; they are not saved for a later call.
@@ -34,7 +35,7 @@ The default `Drone()` connection is eligible for control. If nobody holds contro
 
 The Blueye app initially joins as an observer. When the pilot starts a dive, it requests control if nobody has it; otherwise it reports the client in control and refuses to start the dive. A plain `Drone()` script can therefore block the pilot even if the app connected first. Use `connect_as_observer=True` for read-only scripts.
 
-An observer connection is not a read-only permission: setters still send commands. The depth callback example deliberately changes a shared telemetry rate to demonstrate the API; omit those changes when another client's rate must be preserved. See [telemetry subscriptions](telemetry-callback.md).
+An observer connection is not a read-only permission: apart from motion input, which the SDK holds back from a client that is not in control, setters still send commands. The depth callback example deliberately changes a shared telemetry rate to demonstrate the API; omit those changes when another client's rate must be preserved. See [telemetry subscriptions](telemetry-callback.md).
 
 ### Inspecting clients and taking control
 
@@ -47,7 +48,7 @@ with Drone(connect_as_observer=True) as drone:
     print("Client in control:", drone.get_client_in_control())
 ```
 
-[`take_control()`][blueye.sdk.drone.Drone.take_control] disconnects other clients until this client is in control; it is not a cooperative handover request. Coordinate with the pilot before calling it or connecting with `disconnect_other_clients=True`. An observer is excluded from promotion, so `take_control()` cannot turn an observer into a controller and may disconnect other clients before timing out. Disconnect and reconnect as a non-observer if control is needed.
+[`take_control()`][blueye.sdk.drone.Drone.take_control] disconnects other clients until this client is in control; it is not a cooperative handover request. Coordinate with the pilot before calling it or connecting with `disconnect_other_clients=True`. An observer is excluded from promotion, so `take_control()` cannot turn an observer into a controller. Called on an observer connection it raises `RuntimeError` before anything is sent; otherwise it would disconnect the other clients and leave the drone with nobody in control. Disconnect and reconnect as a non-observer if control is needed.
 
 ## The watchdog
 
@@ -127,7 +128,24 @@ A shorter break changes nothing in the client list, and the SDK carries on as be
 
 ## Observers
 
-`Drone(connect_as_observer=True)` keeps a client out of the handover: it is never given control. It does not make the SDK read-only. Every setter still sends its message, and the drone acts on control messages from any client. An observer's watchdog messages do not count for the safety timer either, so an observer cannot keep the failsafe from running when the client in control goes away.
+`Drone(connect_as_observer=True)` keeps a client out of the handover: it is never given control. It does not make the connection read-only on the drone's side. Control messages carry no client id, and the drone acts on them whoever sent them. An observer's watchdog messages do not count for the safety timer either, so an observer cannot keep the failsafe from running when the client in control goes away.
+
+Motion is the exception the SDK makes. The drone drops motion input and auto mode changes while nobody is in control, and acts on them when another client is, so a script without control would steer the drone under the pilot. While [`in_control`][blueye.sdk.drone.Drone.in_control] is False, the thruster setpoint setters, `zero_setpoints` and the auto mode methods of [`Motion`][blueye.sdk.motion.Motion] therefore raise [`NotInControlError`][blueye.sdk.motion.NotInControlError] and send nothing. That covers an observer, a client that connected while another one held control, and a client the drone has dropped:
+
+```python
+from blueye.sdk import Drone
+from blueye.sdk.motion import NotInControlError
+
+with Drone() as drone:
+    try:
+        drone.motion.set_surge(0.3)
+    except NotInControlError:
+        print("Client", drone.get_client_in_control(), "is in control")
+```
+
+A script that is meant to move the drone while another client holds control connects with `Drone(allow_actuation_without_control=True)`, which sends motion input as before.
+
+Lights, camera tilt, recording, missions and the guest port peripherals are not held back. A script can run a gripper or a light as an observer while the pilot flies with the app.
 
 ## Requests and their timeout
 

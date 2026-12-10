@@ -836,6 +836,7 @@ class TestZeroThrustOnDisconnect:
         mocked_drone._req_rep_client.connect_client.return_value = bp.ConnectClientRep(
             client_id=2, client_id_in_control=1
         )
+        mocked_drone._ctrl_client.set_motion_input.reset_mock()
         mocked_drone.connect()
         assert mocked_drone.in_control is False
         ctrl = mocked_drone._ctrl_client
