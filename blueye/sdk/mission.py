@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, List, Optional
 import blueye.protocol as bp
 from google.protobuf.json_format import MessageToJson, Parse
 
+from .connection import RequestFailed
+
 # Necessary to avoid cyclic imports
 if TYPE_CHECKING:
     from .drone import Drone
@@ -217,7 +219,12 @@ class Mission:
         Returns:
             The current active mission. The mission will be empty if no mission is running.
         """
-        return self._parent_drone._req_rep_client.get_active_mission().mission
+        try:
+            return self._parent_drone._req_rep_client.get_active_mission().mission
+        except RequestFailed:
+            # A drone with no mission to report can answer with its empty error reply instead
+            # of an empty mission. An X7 on Blunux 5.2 does
+            return bp.Mission()
 
     def send_new(self, mission: bp.Mission):
         """Send a new mission to the drone.

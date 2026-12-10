@@ -6,6 +6,7 @@ import pytest
 
 import blueye.sdk
 import blueye.sdk.mission
+from blueye.sdk.connection import RequestFailed
 
 tilt_camera_center = bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": 0.0}})
 tilt_camera_top = bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": 30.0}})
@@ -415,3 +416,10 @@ def test_load_and_run_failed_to_load(mocked_drone):
 
     mocked_drone._req_rep_client.set_mission.assert_called_once_with(example_mission)
     mocked_drone._ctrl_client.run_mission.assert_not_called()
+
+
+def test_get_active_returns_an_empty_mission_when_the_drone_has_none_to_report(mocked_drone):
+    """A drone with no mission to report can answer the request with its error reply."""
+    mocked_drone._req_rep_client.get_active_mission.side_effect = RequestFailed
+
+    assert mocked_drone.mission.get_active() == bp.Mission()

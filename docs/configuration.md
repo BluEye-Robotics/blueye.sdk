@@ -71,7 +71,7 @@ with myDrone.camera.configure(timeout=5.0) as params:
 # If an exception occurs inside the block, changes are discarded.
 ```
 
-The `timeout` parameter (default: 0.5s) controls how long to wait for the drone to respond. Increase it when changing parameters that trigger pipeline restarts (e.g. codec, resolution).
+The `timeout` parameter controls how long to wait for the drone to respond to each of the two requests, the read and the write. Left out, the drone's [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] of 2 seconds is used. Increase it when changing parameters that trigger pipeline restarts (e.g. codec, resolution).
 
 /// admonition | Setters send every parameter
     type: warning
