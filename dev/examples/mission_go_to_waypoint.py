@@ -15,7 +15,8 @@ socket_handler = logging.handlers.SocketHandler(
 )
 logger.addHandler(socket_handler)
 
-# Create some waypoints in a (roughly) square pattern
+# Create some waypoints in a (roughly) square pattern. The depth of 0 keeps the drone at the
+# surface between them. Blunux versions before 6.0 ignore it and keep the drone's depth.
 #    10.4174°E           10.4176°E
 #    B ------------------ C 63.4418°N
 #    |                    |

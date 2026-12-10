@@ -2526,13 +2526,13 @@
 
                   <details class="quote">
                     <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">194</span>
-<span class="normal">195</span>
-<span class="normal">196</span>
-<span class="normal">197</span>
-<span class="normal">198</span>
-<span class="normal">199</span>
-<span class="normal">200</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">parent_drone</span><span class="p">:</span> <span class="s2">&quot;Drone&quot;</span><span class="p">):</span>
+                    <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">200</span>
+<span class="normal">201</span>
+<span class="normal">202</span>
+<span class="normal">203</span>
+<span class="normal">204</span>
+<span class="normal">205</span>
+<span class="normal">206</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">parent_drone</span><span class="p">:</span> <span class="s2">&quot;Drone&quot;</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Initialize the Mission class.</span>
 
 <span class="sd">    Args:</span>
@@ -2572,9 +2572,9 @@
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">241</span>
-<span class="normal">242</span>
-<span class="normal">243</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clear</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">247</span>
+<span class="normal">248</span>
+<span class="normal">249</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">clear</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Clear the currently loaded mission.&quot;&quot;&quot;</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_parent_drone</span><span class="o">.</span><span class="n">_ctrl_client</span><span class="o">.</span><span class="n">clear_mission</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
@@ -2613,13 +2613,13 @@
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">214</span>
-<span class="normal">215</span>
-<span class="normal">216</span>
-<span class="normal">217</span>
-<span class="normal">218</span>
-<span class="normal">219</span>
-<span class="normal">220</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_active</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">:</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">220</span>
+<span class="normal">221</span>
+<span class="normal">222</span>
+<span class="normal">223</span>
+<span class="normal">224</span>
+<span class="normal">225</span>
+<span class="normal">226</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_active</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Get the current active mission.</span>
 
 <span class="sd">    Returns:</span>
@@ -2662,17 +2662,17 @@
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">202</span>
-<span class="normal">203</span>
-<span class="normal">204</span>
-<span class="normal">205</span>
-<span class="normal">206</span>
-<span class="normal">207</span>
-<span class="normal">208</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">208</span>
 <span class="normal">209</span>
 <span class="normal">210</span>
 <span class="normal">211</span>
-<span class="normal">212</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_status</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">bp</span><span class="o">.</span><span class="n">MissionStatus</span><span class="p">]:</span>
+<span class="normal">212</span>
+<span class="normal">213</span>
+<span class="normal">214</span>
+<span class="normal">215</span>
+<span class="normal">216</span>
+<span class="normal">217</span>
+<span class="normal">218</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">get_status</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">bp</span><span class="o">.</span><span class="n">MissionStatus</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Get the current mission status.</span>
 
 <span class="sd">    Returns:</span>
@@ -2755,13 +2755,7 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">307</span>
-<span class="normal">308</span>
-<span class="normal">309</span>
-<span class="normal">310</span>
-<span class="normal">311</span>
-<span class="normal">312</span>
-<span class="normal">313</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">313</span>
 <span class="normal">314</span>
 <span class="normal">315</span>
 <span class="normal">316</span>
@@ -2788,7 +2782,13 @@ ready, within the timeout.</p>
 <span class="normal">337</span>
 <span class="normal">338</span>
 <span class="normal">339</span>
-<span class="normal">340</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_and_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">):</span>
+<span class="normal">340</span>
+<span class="normal">341</span>
+<span class="normal">342</span>
+<span class="normal">343</span>
+<span class="normal">344</span>
+<span class="normal">345</span>
+<span class="normal">346</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">load_and_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">2.0</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Clears any previous mission, loads the given mission, and runs it.</span>
 
 <span class="sd">    The method returns once the drone has been told to run the mission. Use</span>
@@ -2846,9 +2846,9 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">237</span>
-<span class="normal">238</span>
-<span class="normal">239</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">pause</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">243</span>
+<span class="normal">244</span>
+<span class="normal">245</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">pause</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Pause the currently running mission.&quot;&quot;&quot;</span>
     <span class="bp">self</span><span class="o">.</span><span class="n">_parent_drone</span><span class="o">.</span><span class="n">_ctrl_client</span><span class="o">.</span><span class="n">pause_mission</span><span class="p">()</span>
 </code></pre></div></td></tr></table></div>
@@ -2876,12 +2876,12 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">230</span>
-<span class="normal">231</span>
-<span class="normal">232</span>
-<span class="normal">233</span>
-<span class="normal">234</span>
-<span class="normal">235</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">236</span>
+<span class="normal">237</span>
+<span class="normal">238</span>
+<span class="normal">239</span>
+<span class="normal">240</span>
+<span class="normal">241</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Run the currently loaded mission.</span>
 
 <span class="sd">    The mission state must be MISSION_STATE_READY before calling this method.</span>
@@ -2924,13 +2924,13 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">222</span>
-<span class="normal">223</span>
-<span class="normal">224</span>
-<span class="normal">225</span>
-<span class="normal">226</span>
-<span class="normal">227</span>
-<span class="normal">228</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">send_new</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">):</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">228</span>
+<span class="normal">229</span>
+<span class="normal">230</span>
+<span class="normal">231</span>
+<span class="normal">232</span>
+<span class="normal">233</span>
+<span class="normal">234</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">send_new</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Send a new mission to the drone.</span>
 
 <span class="sd">    Args:</span>
@@ -2964,7 +2964,7 @@ ready, within the timeout.</p>
     <span class="n">waypoint_name</span><span class="p">:</span> <span class="n"><span title="str">str</span></span><span class="p">,</span>
     <span class="n">latitude</span><span class="p">:</span> <span class="n"><span title="float">float</span></span><span class="p">,</span>
     <span class="n">longitude</span><span class="p">:</span> <span class="n"><span title="float">float</span></span><span class="p">,</span>
-    <span class="n">depth</span><span class="p">:</span> <span class="n"><span title="float">float</span></span><span class="p">,</span>
+    <span class="n">depth</span><span class="p">:</span> <span class="n"><span title="typing.Optional">Optional</span></span><span class="p">[</span><span class="n"><span title="float">float</span></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">speed_to_target</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">=</span> <span class="mf">0.6</span><span class="p">,</span>
     <span class="n">speed_to_depth</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">=</span> <span class="mf">0.3</span><span class="p">,</span>
     <span class="n">circle_of_acceptance</span><span class="p">:</span> <span class="n"><span title="float">float</span></span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
@@ -3007,10 +3007,16 @@ ready, within the timeout.</p>
         </li>
         <li class="doc-section-item field-body">
             <b><code>depth</code></b>
-              (<code><span title="float">float</span></code>)
+              (<code><span title="float">float</span></code>, default:
+                  <code>None</code>
+)
           –
           <div class="doc-md-description">
-            <p>The depth of the waypoint (meters below surface).</p>
+            <p>The depth of the waypoint (meters below surface). 0 holds the
+                     drone at the surface on the way to the waypoint. None (the
+                     default) leaves the depth set point out, and the drone keeps
+                     the depth it has. Blunux versions before 6.0 ignore a depth
+                     of 0 and keep the drone's depth.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -3031,6 +3037,17 @@ ready, within the timeout.</p>
           –
           <div class="doc-md-description">
             <p>The speed to the waypoint (m/s).</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+            <b><code>speed_to_depth</code></b>
+              (<code><span title="float">float</span></code>, default:
+                  <code>0.3</code>
+)
+          –
+          <div class="doc-md-description">
+            <p>The vertical speed to the depth set point (m/s). Not used when depth is
+            None.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -3126,11 +3143,17 @@ ready, within the timeout.</p>
 <span class="normal">68</span>
 <span class="normal">69</span>
 <span class="normal">70</span>
-<span class="normal">71</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">create_waypoint_instruction</span><span class="p">(</span>
+<span class="normal">71</span>
+<span class="normal">72</span>
+<span class="normal">73</span>
+<span class="normal">74</span>
+<span class="normal">75</span>
+<span class="normal">76</span>
+<span class="normal">77</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">create_waypoint_instruction</span><span class="p">(</span>
     <span class="n">waypoint_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
     <span class="n">latitude</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
     <span class="n">longitude</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
-    <span class="n">depth</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span>
+    <span class="n">depth</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="n">speed_to_target</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.6</span><span class="p">,</span>
     <span class="n">speed_to_depth</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.3</span><span class="p">,</span>
     <span class="n">circle_of_acceptance</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span>
@@ -3145,9 +3168,15 @@ ready, within the timeout.</p>
 <span class="sd">                          range [-90, 90].</span>
 <span class="sd">        longitude (float): The longitude of the waypoint (WGS 84 decimal format). Needs to be in the</span>
 <span class="sd">                           range [-180, 180].</span>
-<span class="sd">        depth (float): The depth of the waypoint (meters below surface).</span>
+<span class="sd">        depth (float, optional): The depth of the waypoint (meters below surface). 0 holds the</span>
+<span class="sd">                                 drone at the surface on the way to the waypoint. None (the</span>
+<span class="sd">                                 default) leaves the depth set point out, and the drone keeps</span>
+<span class="sd">                                 the depth it has. Blunux versions before 6.0 ignore a depth</span>
+<span class="sd">                                 of 0 and keep the drone&#39;s depth.</span>
 <span class="sd">        circle_of_acceptance: The radius of the circle of acceptance (meters).</span>
 <span class="sd">        speed_to_target: The speed to the waypoint (m/s).</span>
+<span class="sd">        speed_to_depth: The vertical speed to the depth set point (m/s). Not used when depth is</span>
+<span class="sd">                        None.</span>
 <span class="sd">        waypoint_id: The ID of the waypoint.</span>
 
 <span class="sd">    Raises:</span>
@@ -3164,18 +3193,18 @@ ready, within the timeout.</p>
     <span class="n">global_position</span><span class="o">.</span><span class="n">latitude</span> <span class="o">=</span> <span class="n">latitude</span>
     <span class="n">global_position</span><span class="o">.</span><span class="n">longitude</span> <span class="o">=</span> <span class="n">longitude</span>
 
-    <span class="n">depth_set_point</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">DepthSetPoint</span><span class="p">()</span>
-    <span class="n">depth_set_point</span><span class="o">.</span><span class="n">depth</span> <span class="o">=</span> <span class="n">depth</span>
-    <span class="n">depth_set_point</span><span class="o">.</span><span class="n">depth_zero_reference</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">DepthZeroReference</span><span class="o">.</span><span class="n">DEPTH_ZERO_REFERENCE_SURFACE</span>
-    <span class="n">depth_set_point</span><span class="o">.</span><span class="n">speed_to_depth</span> <span class="o">=</span> <span class="n">speed_to_depth</span>
-
     <span class="n">waypoint</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">Waypoint</span><span class="p">()</span>
     <span class="n">waypoint</span><span class="o">.</span><span class="n">id</span> <span class="o">=</span> <span class="n">waypoint_id</span>
     <span class="n">waypoint</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">waypoint_name</span>
     <span class="n">waypoint</span><span class="o">.</span><span class="n">global_position</span> <span class="o">=</span> <span class="n">global_position</span>
     <span class="n">waypoint</span><span class="o">.</span><span class="n">circle_of_acceptance</span> <span class="o">=</span> <span class="n">circle_of_acceptance</span>
     <span class="n">waypoint</span><span class="o">.</span><span class="n">speed_to_target</span> <span class="o">=</span> <span class="n">speed_to_target</span>
-    <span class="n">waypoint</span><span class="o">.</span><span class="n">depth_set_point</span> <span class="o">=</span> <span class="n">depth_set_point</span>
+    <span class="k">if</span> <span class="n">depth</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">depth_set_point</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">DepthSetPoint</span><span class="p">()</span>
+        <span class="n">depth_set_point</span><span class="o">.</span><span class="n">depth</span> <span class="o">=</span> <span class="n">depth</span>
+        <span class="n">depth_set_point</span><span class="o">.</span><span class="n">depth_zero_reference</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">DepthZeroReference</span><span class="o">.</span><span class="n">DEPTH_ZERO_REFERENCE_SURFACE</span>
+        <span class="n">depth_set_point</span><span class="o">.</span><span class="n">speed_to_depth</span> <span class="o">=</span> <span class="n">speed_to_depth</span>
+        <span class="n">waypoint</span><span class="o">.</span><span class="n">depth_set_point</span> <span class="o">=</span> <span class="n">depth_set_point</span>
 
     <span class="n">waypoint_command</span> <span class="o">=</span> <span class="n">bp</span><span class="o">.</span><span class="n">WaypointCommand</span><span class="p">(</span><span class="n">waypoint</span><span class="o">=</span><span class="n">waypoint</span><span class="p">)</span>
 
@@ -3235,13 +3264,7 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">140</span>
-<span class="normal">141</span>
-<span class="normal">142</span>
-<span class="normal">143</span>
-<span class="normal">144</span>
-<span class="normal">145</span>
-<span class="normal">146</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">146</span>
 <span class="normal">147</span>
 <span class="normal">148</span>
 <span class="normal">149</span>
@@ -3257,7 +3280,13 @@ ready, within the timeout.</p>
 <span class="normal">159</span>
 <span class="normal">160</span>
 <span class="normal">161</span>
-<span class="normal">162</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">export_to_json</span><span class="p">(</span><span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">,</span> <span class="n">output_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+<span class="normal">162</span>
+<span class="normal">163</span>
+<span class="normal">164</span>
+<span class="normal">165</span>
+<span class="normal">166</span>
+<span class="normal">167</span>
+<span class="normal">168</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">export_to_json</span><span class="p">(</span><span class="n">mission</span><span class="p">:</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">,</span> <span class="n">output_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Export the mission to a JSON file</span>
 
 <span class="sd">    This allows you to save the mission to a file for later use or to share it with others.</span>
@@ -3330,13 +3359,7 @@ ready, within the timeout.</p>
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">118</span>
-<span class="normal">119</span>
-<span class="normal">120</span>
-<span class="normal">121</span>
-<span class="normal">122</span>
-<span class="normal">123</span>
-<span class="normal">124</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal">124</span>
 <span class="normal">125</span>
 <span class="normal">126</span>
 <span class="normal">127</span>
@@ -3349,7 +3372,13 @@ ready, within the timeout.</p>
 <span class="normal">134</span>
 <span class="normal">135</span>
 <span class="normal">136</span>
-<span class="normal">137</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">import_from_json</span><span class="p">(</span><span class="n">input_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">:</span>
+<span class="normal">137</span>
+<span class="normal">138</span>
+<span class="normal">139</span>
+<span class="normal">140</span>
+<span class="normal">141</span>
+<span class="normal">142</span>
+<span class="normal">143</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">import_from_json</span><span class="p">(</span><span class="n">input_path</span><span class="p">:</span> <span class="n">Path</span> <span class="o">|</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">bp</span><span class="o">.</span><span class="n">Mission</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">&quot;&quot;&quot;Import a mission from a JSON file</span>
 
 <span class="sd">    This allows you to load a mission from a file that was previously exported.</span>
@@ -3459,13 +3488,7 @@ unchanged, so the same instruction object can appear more than once in the list.
 
             <details class="quote">
               <summary>Source code in <code>blueye/sdk/mission.py</code></summary>
-              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 74</span>
-<span class="normal"> 75</span>
-<span class="normal"> 76</span>
-<span class="normal"> 77</span>
-<span class="normal"> 78</span>
-<span class="normal"> 79</span>
-<span class="normal"> 80</span>
+              <div class="highlight"><table class="highlighttable"><tr><td class="linenos"><div class="linenodiv"><pre><span></span><span class="normal"> 80</span>
 <span class="normal"> 81</span>
 <span class="normal"> 82</span>
 <span class="normal"> 83</span>
@@ -3500,7 +3523,13 @@ unchanged, so the same instruction object can appear more than once in the list.
 <span class="normal">112</span>
 <span class="normal">113</span>
 <span class="normal">114</span>
-<span class="normal">115</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_new_mission</span><span class="p">(</span>
+<span class="normal">115</span>
+<span class="normal">116</span>
+<span class="normal">117</span>
+<span class="normal">118</span>
+<span class="normal">119</span>
+<span class="normal">120</span>
+<span class="normal">121</span></pre></div></td><td class="code"><div><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">prepare_new_mission</span><span class="p">(</span>
     <span class="n">instruction_list</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">bp</span><span class="o">.</span><span class="n">Instruction</span><span class="p">],</span>
     <span class="n">mission_id</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
     <span class="n">mission_name</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">&quot;&quot;</span><span class="p">,</span>
