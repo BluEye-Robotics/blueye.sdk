@@ -224,6 +224,11 @@ class Mission:
 
         Returns:
             The current active mission. The mission will be empty if no mission is running.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
         """
         try:
             return self._parent_drone._req_rep_client.get_active_mission().mission
@@ -237,6 +242,12 @@ class Mission:
 
         Args:
             mission: The mission to send to the drone.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._req_rep_client.set_mission(mission)
 
@@ -335,6 +346,10 @@ class Mission:
             RuntimeError: If the drone fails to load the mission.
             TimeoutError: If no mission status arrives, or the mission does not become inactive or
                 ready, within the timeout.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
 
         # Wait for a status to know whether a previous mission has to be cleared first

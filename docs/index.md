@@ -2,7 +2,7 @@
 
 The Blueye SDK is a Python package for controlling Blueye underwater drones from a computer. Your computer joins the drone's surface unit over Wi-Fi, the same way the Blueye app does, and a [`Drone`][blueye.sdk.drone.Drone] object connects to the drone through it.
 
-New to the SDK? Start with the [Quick Start](quick_start.md), which installs the SDK and runs a first script, then read [Connecting to the drone](connecting.md) for how a script and the Blueye app share the drone.
+New to the SDK? Start with the [Quick Start](quick_start.md), which installs the SDK and runs a first script, then read [Connecting to the drone](connecting.md) for how a script and the Blueye app share the drone. [Errors and timeouts](errors-and-timeouts.md) lists which calls wait for the drone and what they raise.
 
 ## Supported drones
 

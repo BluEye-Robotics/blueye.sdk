@@ -109,6 +109,12 @@ class Config:
 
         Args:
             time (int): The Unix timestamp to set.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._req_rep_client.sync_time(time)
 
@@ -172,6 +178,10 @@ class Telemetry:
                 If the drone refuses to change the frequency, because the message is published
                 when its data arrives rather than on a timer, or because the connected drone does
                 not publish it.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._check_frequency(frequency)
         resp = self._parent_drone._req_rep_client.set_telemetry_msg_publish_frequency(
@@ -213,6 +223,10 @@ class Telemetry:
                 If the connected drone is running a Blunux version older than 5.1.0, or if the
                 drone refuses to change the log frequency, because the connected drone does not
                 publish the message or logs it as its data arrives rather than on a timer.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.1.0")
         self._check_frequency(frequency)
@@ -1095,6 +1109,10 @@ class Drone:
 
         Raises:
             RuntimeError: If the client could not take control of the drone in the given time.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         start_time = time.time()
         client_in_control = self.get_client_in_control()

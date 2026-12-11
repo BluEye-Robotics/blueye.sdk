@@ -107,6 +107,8 @@ A timeout does not say whether the drone acted on the request. The request may n
 
 When the drone cannot handle a request it answers with an empty error reply, and the SDK raises [`RequestFailed`][blueye.sdk.connection.RequestFailed]. A drone answers this way to a request that its Blunux version does not know.
 
+[Errors and timeouts](errors-and-timeouts.md) lists which calls are requests, every exception the SDK raises, and how to retry.
+
 ## Ending the connection
 
 Call [`disconnect`][blueye.sdk.drone.Drone.disconnect] when the script is done. The drone removes the client at once and hands control over without waiting for the 3 second timeout. Scripts that start a mission should stay connected until the mission has ended, see [Mission planning](mission-planning.md#loading-and-running-the-mission).
