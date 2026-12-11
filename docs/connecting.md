@@ -24,6 +24,7 @@ The default `Drone()` connection is eligible for control. If nobody holds contro
 | `disconnect_other_clients=True` | Disconnect clients holding control until this non-observer connection has control. Ignored for an observer connection. |
 | `log_notifications=True` | Log incoming drone notifications through Python's `logging` module. Configure logging to display them. |
 | `client_info=...` | Supply a [`blueye.protocol.ClientInfo`][blueye.protocol.types.message_formats.ClientInfo]; otherwise the SDK identifies itself using its version, OS and hostname. |
+| `request_timeout=2.0` | Seconds to wait for the drone to answer a request, see [Requests and their timeout](#requests-and-their-timeout). |
 | `auto_connect=False` | Construct the object without connecting; call `connect()` later. |
 
 `connect_as_observer`, notification logging and the other connection options must be passed to `connect()` itself when using `auto_connect=False`; they are not saved for a later call.
@@ -84,6 +85,27 @@ in_control_now = d.get_client_in_control() == d.client_id
 ## Observers
 
 `Drone(connect_as_observer=True)` keeps a client out of the handover: it is never given control. It does not make the SDK read-only. Every setter still sends its message, and the drone acts on control messages from any client. An observer's watchdog messages do not count for the safety timer either, so an observer cannot keep the failsafe from running when the client in control goes away.
+
+## Requests and their timeout
+
+Telemetry arrives on its own, and thruster, light and other control messages are sent without an answer. The rest is a request the drone answers: connecting, camera parameters, the overlay, missions, telemetry rates and the drone clock. A request waits up to [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds, 2 by default, and then raises `blueye.protocol.exceptions.ResponseTimeout`:
+
+```python
+import blueye.protocol
+from blueye.sdk import Drone
+
+drone = Drone(request_timeout=5)
+try:
+    drone.camera.set_bitrate(4_000_000)
+except blueye.protocol.exceptions.ResponseTimeout:
+    print("The drone did not answer in time")
+```
+
+The drone answers one request at a time across all of its clients, and some answers wait up to 5 seconds on another service in the drone, so raise the timeout for a drone that shares its attention with the Blueye app or other scripts. `drone.request_timeout` can also be changed while connected.
+
+A timeout does not say whether the drone acted on the request. The request may not have reached the drone, or the answer may have been lost on the way back, so read the value back before sending a change again. The connection recovers by itself: the next request goes out on a new socket, and a late answer to the old one is dropped.
+
+When the drone cannot handle a request it answers with an empty error reply, and the SDK raises [`RequestFailed`][blueye.sdk.connection.RequestFailed]. A drone answers this way to a request that its Blunux version does not know.
 
 ## Ending the connection
 
