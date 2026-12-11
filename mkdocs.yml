@@ -114,6 +114,7 @@ nav:
       - "Legacy log file format": "logs/legacy-log-file-format.md"
   - "Configure drone parameters": "configuration.md"
   - "Subscribing to a telemetry message": "telemetry-callback.md"
+  - "Using protocol messages directly": "protocol-messages.md"
   - "Blueye drone models": "models.md"
   - "Blunux versions": "blunux-versions.md"
   - "Drone model and hardware": "drone-info.md"
