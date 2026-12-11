@@ -1,4 +1,5 @@
 import contextlib
+import numbers
 import threading
 import warnings
 from typing import Dict, Optional
@@ -29,6 +30,13 @@ class Motion:
     The drone holds the last setpoint until it gets a new one, or until it zeroes the input 3
     seconds after the client in control stops sending its watchdog.
 
+    A setter stores its setpoint, and a background thread sends the latest setpoints to the
+    drone [`MOTION_INPUT_RATE`][blueye.sdk.constants.MOTION_INPUT_RATE] times a second for as
+    long as this client is in control. A new setpoint therefore reaches the drone within one
+    period, 50 ms, and calling a setter more often than that changes nothing on the drone.
+    `zero_setpoints` is also sent at once. A setpoint or gain that is not a number raises
+    `TypeError` in the setter.
+
     Only the Blueye X7 has thrusters that can produce roll and pitch moments. The other models
     ignore roll and pitch input, so the setters are safe to call on any drone.
 
@@ -54,9 +62,10 @@ class Motion:
         self._input_stopped = False
 
     def get_current_thruster_setpoints(self) -> Dict[str, float]:
-        """Get the setpoints the SDK last sent, per axis.
+        """Get the setpoints the SDK is sending, per axis.
 
-        The SDK keeps them because every motion message carries all axes at once.
+        The SDK keeps them because every motion message carries all axes at once, and sends
+        them at a fixed rate while this client is in control.
 
         Returns:
             A dictionary with the surge, sway, heave, yaw, roll and pitch setpoints. Change them
@@ -120,7 +129,10 @@ class Motion:
         )
 
     def _send_motion_input_message(self):
-        """Small helper function for building argument list to motion_input command"""
+        """Send the stored setpoints in one motion input message, unless input is stopped.
+
+        For a caller that holds the thruster lock.
+        """
         if self._input_stopped:
             return
         setpoints = self._current_thruster_setpoints
@@ -135,6 +147,40 @@ class Motion:
             roll=setpoints["roll"],
             pitch=setpoints["pitch"],
         )
+
+    @staticmethod
+    def _number(value):
+        """Return a setpoint or gain as it is, after checking that it is a number.
+
+        The message is built on the publisher thread, so a value that cannot go into one has
+        to be refused here, where the caller sees the error.
+
+        Raises:
+            TypeError: If the value is not a real number.
+        """
+        if not isinstance(value, numbers.Real):
+            raise TypeError(f"A setpoint must be a number, got {value!r}")
+        return value
+
+    def _setpoint_changed(self):
+        """Called by a setter that has stored a new setpoint, with the thruster lock held.
+
+        In control, nothing is sent here: the motion input publisher sends the latest
+        setpoints at its fixed rate. A client that is not in control and sends anyway, see
+        [`allow_actuation_without_control`][blueye.sdk.drone.Drone.allow_actuation_without_control],
+        sends one message per call, so that it does not talk over the pilot's input all the time.
+        """
+        if not self._parent_drone.in_control:
+            self._send_motion_input_message()
+
+    def _publish_setpoint(self):
+        """Send the stored setpoints if this client is in control.
+
+        Called by the motion input publisher thread, once per period.
+        """
+        with self.thruster_lock:
+            if self._parent_drone.in_control:
+                self._send_motion_input_message()
 
     def get_surge(self) -> float:
         """Get the force reference for the surge direction
@@ -152,8 +198,8 @@ class Motion:
                                  a positive set point makes the drone move forward.
         """
         with self._in_control():
-            self._current_thruster_setpoints["surge"] = surge_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["surge"] = self._number(surge_value)
+            self._setpoint_changed()
 
     surge = deprecated_property("get_surge", "set_surge")
 
@@ -173,8 +219,8 @@ class Motion:
                                 a positive set point makes the drone move to the right.
         """
         with self._in_control():
-            self._current_thruster_setpoints["sway"] = sway_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["sway"] = self._number(sway_value)
+            self._setpoint_changed()
 
     sway = deprecated_property("get_sway", "set_sway")
 
@@ -194,8 +240,8 @@ class Motion:
                                  a positive set point makes the drone move downwards.
         """
         with self._in_control():
-            self._current_thruster_setpoints["heave"] = heave_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["heave"] = self._number(heave_value)
+            self._setpoint_changed()
 
     heave = deprecated_property("get_heave", "set_heave")
 
@@ -215,8 +261,8 @@ class Motion:
                                a positive set point makes the drone rotate clockwise.
         """
         with self._in_control():
-            self._current_thruster_setpoints["yaw"] = yaw_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["yaw"] = self._number(yaw_value)
+            self._setpoint_changed()
 
     yaw = deprecated_property("get_yaw", "set_yaw")
 
@@ -255,8 +301,8 @@ class Motion:
                                 a positive set point rolls the drone to the right.
         """
         with self._in_control():
-            self._current_thruster_setpoints["roll"] = roll_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["roll"] = self._number(roll_value)
+            self._setpoint_changed()
 
     def get_pitch(self) -> float:
         """Get the moment reference for the pitch direction
@@ -293,11 +339,11 @@ class Motion:
                                  a positive set point pitches the nose of the drone up.
         """
         with self._in_control():
-            self._current_thruster_setpoints["pitch"] = pitch_value
-            self._send_motion_input_message()
+            self._current_thruster_setpoints["pitch"] = self._number(pitch_value)
+            self._setpoint_changed()
 
     def zero_setpoints(self):
-        """Set every setpoint to zero and send it.
+        """Set every setpoint to zero and send it at once.
 
         Covers surge, sway, heave, yaw, roll and pitch as well as slow and boost. The drone keeps
         the last motion input it received until a new one arrives or its watchdog times out, so
@@ -354,7 +400,7 @@ class Motion:
             self._input_stopped = False
 
     def send_thruster_setpoint(self, surge, sway, heave, yaw, *, roll=0.0, pitch=0.0):
-        """Set the setpoint of every axis in one message.
+        """Set the setpoint of every axis at once.
 
         Each setpoint is between -1 and 1 and scales the force (or, for yaw, roll and pitch, the
         moment) linearly. A setpoint of 1 or -1 is full stick, whose force depends on
@@ -381,13 +427,19 @@ class Motion:
                            a positive set point pitches the nose of the drone up. X7 only.
         """
         with self._in_control():
-            self._current_thruster_setpoints["surge"] = surge
-            self._current_thruster_setpoints["sway"] = sway
-            self._current_thruster_setpoints["heave"] = heave
-            self._current_thruster_setpoints["yaw"] = yaw
-            self._current_thruster_setpoints["roll"] = roll
-            self._current_thruster_setpoints["pitch"] = pitch
-            self._send_motion_input_message()
+            setpoints = {
+                "surge": surge,
+                "sway": sway,
+                "heave": heave,
+                "yaw": yaw,
+                "roll": roll,
+                "pitch": pitch,
+            }
+            # All of them checked before any is stored
+            for value in setpoints.values():
+                self._number(value)
+            self._current_thruster_setpoints.update(setpoints)
+            self._setpoint_changed()
 
     def get_boost(self) -> float:
         """Get the boost gain.
@@ -409,8 +461,8 @@ class Motion:
             boost_gain (float): Range from 0 to 1.
         """
         with self._in_control():
-            self._current_boost_setpoints["boost"] = boost_gain
-            self._send_motion_input_message()
+            self._current_boost_setpoints["boost"] = self._number(boost_gain)
+            self._setpoint_changed()
 
     boost = deprecated_property("get_boost", "set_boost")
 
@@ -433,8 +485,8 @@ class Motion:
             slow_gain (float): Range from 0 to 1.
         """
         with self._in_control():
-            self._current_boost_setpoints["slow"] = slow_gain
-            self._send_motion_input_message()
+            self._current_boost_setpoints["slow"] = self._number(slow_gain)
+            self._setpoint_changed()
 
     slow = deprecated_property("get_slow", "set_slow")
 

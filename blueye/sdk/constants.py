@@ -70,6 +70,14 @@ link is down. The drone drops a client whose watchdog messages have been missing
 """
 
 
+MOTION_INPUT_RATE = 20
+"""How many times a second the SDK sends its motion input to the drone while it is in control.
+
+See [`Motion`][blueye.sdk.motion.Motion]. The Blueye app sends its stick input the same way, at a
+fixed rate and only while it is in control.
+"""
+
+
 class WaterDensities:
     """
     Various typical densities for water (in grams/liter).

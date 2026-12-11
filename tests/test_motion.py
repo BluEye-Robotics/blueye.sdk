@@ -14,6 +14,7 @@ def test_boost_getter_returns_expected_value(mocked_drone):
 def test_boost_setter_produces_correct_motion_input_arguments(mocked_drone):
     boost_gain = 0.5
     mocked_drone.motion.set_boost(boost_gain)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0, 0, 0, 0, 0, boost_gain, roll=0, pitch=0
     )
@@ -27,6 +28,7 @@ def test_slow_getter_returns_expected_value(mocked_drone):
 def test_slow_setter_produces_correct_motion_input_arguments(mocked_drone):
     slow_gain = 0.3
     mocked_drone.motion.set_slow(slow_gain)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0, 0, 0, 0, slow_gain, 0, roll=0, pitch=0
     )
@@ -39,6 +41,7 @@ def test_roll_getter_returns_expected_value(mocked_drone):
 
 def test_roll_setter_produces_correct_motion_input_arguments(mocked_drone):
     mocked_drone.motion.set_roll(0.5)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0, 0, 0, 0, 0, 0, roll=0.5, pitch=0
     )
@@ -51,16 +54,18 @@ def test_pitch_getter_returns_expected_value(mocked_drone):
 
 def test_pitch_setter_produces_correct_motion_input_arguments(mocked_drone):
     mocked_drone.motion.set_pitch(-0.5)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0, 0, 0, 0, 0, 0, roll=0, pitch=-0.5
     )
 
 
 def test_other_setters_keep_roll_and_pitch(mocked_drone):
-    """Every setter resends the full setpoint, so roll and pitch must survive a surge change."""
+    """Every message carries the full setpoint, so roll and pitch must survive a surge change."""
     mocked_drone.motion.set_roll(0.5)
     mocked_drone.motion.set_pitch(-0.5)
     mocked_drone.motion.set_surge(0.1)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0.1, 0, 0, 0, 0, 0, roll=0.5, pitch=-0.5
     )
@@ -76,6 +81,7 @@ def test_roll_and_pitch_are_part_of_the_current_setpoints(mocked_drone):
 
 def test_send_thruster_setpoint_with_roll_and_pitch(mocked_drone):
     mocked_drone.motion.send_thruster_setpoint(0.1, 0.2, 0.3, 0.4, roll=0.5, pitch=0.6)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0.1, 0.2, 0.3, 0.4, 0, 0, roll=0.5, pitch=0.6
     )
@@ -87,6 +93,7 @@ def test_send_thruster_setpoint_without_roll_and_pitch_clears_them(mocked_drone)
     mocked_drone.motion.set_roll(0.5)
     mocked_drone.motion.set_pitch(-0.5)
     mocked_drone.motion.send_thruster_setpoint(0.1, 0.2, 0.3, 0.4)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(
         0.1, 0.2, 0.3, 0.4, 0, 0, roll=0.0, pitch=0.0
     )
@@ -214,6 +221,7 @@ def test_zero_setpoints_clears_every_axis_and_gain(mocked_drone):
     assert all(v == 0 for v in mocked_drone.motion.get_current_thruster_setpoints().values())
     assert mocked_drone.motion.get_boost() == 0
     assert mocked_drone.motion.get_slow() == 0
+    mocked_drone.motion._publish_setpoint()
     mocked_drone._ctrl_client.set_motion_input.assert_called_with(0, 0, 0, 0, 0, 0, roll=0, pitch=0)
 
 
@@ -224,11 +232,14 @@ def test_stopped_input_drops_later_setpoints(mocked_drone):
     ctrl.set_motion_input.assert_called_with(0, 0, 0, 0, 0, 0, roll=0, pitch=0)
     ctrl.set_motion_input.reset_mock()
     mocked_drone.motion.set_surge(0.5)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone.motion.send_thruster_setpoint(0.1, 0.2, 0.3, 0.4)
+    mocked_drone.motion._publish_setpoint()
     mocked_drone.motion.zero_setpoints()
     ctrl.set_motion_input.assert_not_called()
     mocked_drone.motion._resume_input()
     mocked_drone.motion.set_surge(0.5)
+    mocked_drone.motion._publish_setpoint()
     # The zero_setpoints() above still cleared the stored setpoints
     ctrl.set_motion_input.assert_called_once_with(0.5, 0, 0, 0, 0, 0, roll=0, pitch=0)
 
@@ -238,4 +249,5 @@ def test_stop_input_without_zero_sends_nothing(mocked_drone):
     ctrl.set_motion_input.reset_mock()
     mocked_drone.motion._stop_input(zero=False)
     mocked_drone.motion.set_surge(0.5)
+    mocked_drone.motion._publish_setpoint()
     ctrl.set_motion_input.assert_not_called()
