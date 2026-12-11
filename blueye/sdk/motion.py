@@ -1,3 +1,4 @@
+import contextlib
 import threading
 import warnings
 from typing import Dict, Optional
@@ -5,6 +6,13 @@ from typing import Dict, Optional
 import blueye.protocol
 
 from .utils import deprecated_property
+
+
+class NotInControlError(RuntimeError):
+    """Raised when motion input is given by a client that is not in control of the drone.
+
+    See [`Drone.allow_actuation_without_control`][blueye.sdk.drone.Drone.allow_actuation_without_control].
+    """
 
 
 class Motion:
@@ -23,6 +31,11 @@ class Motion:
 
     Only the Blueye X7 has thrusters that can produce roll and pitch moments. The other models
     ignore roll and pitch input, so the setters are safe to call on any drone.
+
+    The setpoint setters, `zero_setpoints` and the methods that switch an auto mode on or off
+    raise [`NotInControlError`][blueye.sdk.motion.NotInControlError] and send nothing while
+    this client is not in control of the drone, unless the drone object was made with
+    [`allow_actuation_without_control`][blueye.sdk.drone.Drone.allow_actuation_without_control].
     """
 
     def __init__(self, parent_drone):
@@ -70,6 +83,42 @@ class Motion:
             "send_thruster_setpoint function for that."
         )
 
+    @contextlib.contextmanager
+    def _in_control(self):
+        """Hold the thruster lock for a block that sends motion input, if this client may send.
+
+        Motion input and the auto mode messages carry no client id. The drone drops them while
+        nobody is in control, and acts on them when another client is, under that pilot.
+
+        The check is made with the lock held. A client that loses control forgets its setpoints
+        under the same lock, so a setter that waited for the lock cannot send, or store a
+        setpoint again, after that.
+
+        Raises:
+            NotInControlError: If the client is connected and not in control, and the drone
+                object does not allow actuation without control.
+        """
+        drone = self._parent_drone
+        with self.thruster_lock:
+            # Without a connection the control client raises ConnectionError, as it always has
+            allowed = (
+                drone.in_control or drone.allow_actuation_without_control or not drone.connected
+            )
+            if allowed:
+                yield
+                return
+        # The lock is released: asking who is in control can be a request to the drone
+        client_in_control = drone.get_client_in_control()
+        if client_in_control:
+            holder = f"client {client_in_control} is"
+        else:
+            holder = "no client is, and the drone drops motion input then"
+        raise NotInControlError(
+            f"This client (id {drone.client_id}) is not in control of the drone: {holder}. "
+            "Nothing was sent. Check Drone.in_control first, or create the Drone with "
+            "allow_actuation_without_control=True to send regardless."
+        )
+
     def _send_motion_input_message(self):
         """Small helper function for building argument list to motion_input command"""
         if self._input_stopped:
@@ -102,7 +151,7 @@ class Motion:
             surge_value (float): Force set point in the surge direction in range <-1, 1>,
                                  a positive set point makes the drone move forward.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["surge"] = surge_value
             self._send_motion_input_message()
 
@@ -123,7 +172,7 @@ class Motion:
             sway_value (float): Force set point in the sway direction in range <-1, 1>,
                                 a positive set point makes the drone move to the right.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["sway"] = sway_value
             self._send_motion_input_message()
 
@@ -144,7 +193,7 @@ class Motion:
             heave_value (float): Force set point in the heave direction in range <-1, 1>,
                                  a positive set point makes the drone move downwards.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["heave"] = heave_value
             self._send_motion_input_message()
 
@@ -165,7 +214,7 @@ class Motion:
             yaw_value (float): Moment set point in the yaw direction in range <-1, 1>,
                                a positive set point makes the drone rotate clockwise.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["yaw"] = yaw_value
             self._send_motion_input_message()
 
@@ -205,7 +254,7 @@ class Motion:
             roll_value (float): Moment set point in the roll direction in range <-1, 1>,
                                 a positive set point rolls the drone to the right.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["roll"] = roll_value
             self._send_motion_input_message()
 
@@ -243,7 +292,7 @@ class Motion:
             pitch_value (float): Moment set point in the pitch direction in range <-1, 1>,
                                  a positive set point pitches the nose of the drone up.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["pitch"] = pitch_value
             self._send_motion_input_message()
 
@@ -253,11 +302,16 @@ class Motion:
         Covers surge, sway, heave, yaw, roll and pitch as well as slow and boost. The drone keeps
         the last motion input it received until a new one arrives or its watchdog times out, so
         this is what [`disconnect`][blueye.sdk.drone.Drone.disconnect] sends before letting go.
+
+        Raises:
+            NotInControlError: If this client is not in control of the drone. A zero from it
+                would cut the input of the pilot who is.
         """
-        self._send_zero()
+        with self._in_control():
+            self._zero_setpoints()
 
     def _send_zero(self):
-        """zero_setpoints() for the SDK's own use when connecting and registering."""
+        """zero_setpoints() without the control check, for a caller that has made its own."""
         with self.thruster_lock:
             self._zero_setpoints()
 
@@ -326,7 +380,7 @@ class Motion:
             pitch (float): Moment set point in the pitch direction in range <-1, 1>,
                            a positive set point pitches the nose of the drone up. X7 only.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_thruster_setpoints["surge"] = surge
             self._current_thruster_setpoints["sway"] = sway
             self._current_thruster_setpoints["heave"] = heave
@@ -354,7 +408,7 @@ class Motion:
         Args:
             boost_gain (float): Range from 0 to 1.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_boost_setpoints["boost"] = boost_gain
             self._send_motion_input_message()
 
@@ -378,7 +432,7 @@ class Motion:
         Args:
             slow_gain (float): Range from 0 to 1.
         """
-        with self.thruster_lock:
+        with self._in_control():
             self._current_boost_setpoints["slow"] = slow_gain
             self._send_motion_input_message()
 
@@ -416,7 +470,8 @@ class Motion:
         Args:
             enable (bool): Activate auto depth mode if true, de-activate if false.
         """
-        self._parent_drone._ctrl_client.set_auto_depth_state(enable)
+        with self._in_control():
+            self._parent_drone._ctrl_client.set_auto_depth_state(enable)
 
     auto_depth_active = deprecated_property("is_auto_depth_active", "enable_auto_depth")
 
@@ -449,7 +504,8 @@ class Motion:
         Args:
             enable (bool): Activate auto heading mode if true, de-activate if false.
         """
-        self._parent_drone._ctrl_client.set_auto_heading_state(enable)
+        with self._in_control():
+            self._parent_drone._ctrl_client.set_auto_heading_state(enable)
 
     auto_heading_active = deprecated_property("is_auto_heading_active", "enable_auto_heading")
 
@@ -489,7 +545,8 @@ class Motion:
         Args:
             enable (bool): Activate auto altitude mode if true, de-activate if false.
         """
-        self._parent_drone._ctrl_client.set_auto_altitude_state(enable)
+        with self._in_control():
+            self._parent_drone._ctrl_client.set_auto_altitude_state(enable)
 
     auto_altitude_active = deprecated_property("is_auto_altitude_active", "enable_auto_altitude")
 
@@ -527,7 +584,8 @@ class Motion:
         Args:
             enable (bool): Activate station keeping mode if true, de-activate if false.
         """
-        self._parent_drone._ctrl_client.set_station_keeping_state(enable)
+        with self._in_control():
+            self._parent_drone._ctrl_client.set_station_keeping_state(enable)
 
     station_keeping_active = deprecated_property(
         "is_station_keeping_active", "enable_station_keeping"
@@ -563,6 +621,7 @@ class Motion:
         Args:
             enable (bool): Activate weather vaning mode if true, de-activate if false.
         """
-        self._parent_drone._ctrl_client.set_weather_vaning_state(enable)
+        with self._in_control():
+            self._parent_drone._ctrl_client.set_weather_vaning_state(enable)
 
     weather_vaning_active = deprecated_property("is_weather_vaning_active", "enable_weather_vaning")

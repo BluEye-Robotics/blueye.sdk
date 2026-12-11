@@ -393,6 +393,7 @@ class Drone:
         connect_as_observer=False,
         request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
         auto_reconnect: bool = False,
+        allow_actuation_without_control: bool = False,
         **connect_args: Dict[str, Any],
     ):
         """Initialize the Drone class.
@@ -414,6 +415,9 @@ class Drone:
             auto_reconnect (bool, optional):
                 Whether to register with the drone again when it has dropped this client, see
                 [`auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect].
+            allow_actuation_without_control (bool, optional):
+                Whether motion input is sent while this client is not in control, see
+                [`allow_actuation_without_control`][blueye.sdk.drone.Drone.allow_actuation_without_control].
             **connect_args:
                 Additional keyword arguments to pass to the [`connect`][blueye.sdk.drone.Drone.connect]
                 method.
@@ -452,6 +456,24 @@ class Drone:
         modes and a mission the failsafe stopped are not restored.
 
         Can be changed while connected."""
+        self.allow_actuation_without_control: bool = allow_actuation_without_control
+        """Whether motion input is sent while this client is not in control of the drone.
+
+        Control messages carry no client id, and the drone does not check who sent one. It
+        drops motion input and auto mode changes while no client is in control, and acts on
+        them when another client is, so a script that is an observer, or that has lost
+        control, would steer the drone under the pilot.
+
+        False, the default: the thruster setpoint setters, `zero_setpoints` and the auto mode
+        methods of [`motion`][blueye.sdk.drone.Drone.motion] raise
+        [`NotInControlError`][blueye.sdk.motion.NotInControlError] and send nothing while
+        [`in_control`][blueye.sdk.drone.Drone.in_control] is False.
+
+        True: they send as if the client were in control. For a script that is meant to move the
+        drone while another client holds control.
+
+        Lights, camera tilt, recording, missions and the guest port peripherals are not covered:
+        those messages are sent whoever is in control. Can be changed while connected."""
         self.camera = Camera(self, is_guestport_camera=False)
         """The main camera: recording, pictures and camera parameters.
 
@@ -835,7 +857,10 @@ class Drone:
         A watchdog message from the client in control arms the thrusters. When this connection
         receives control during setup, the SDK zeroes the thruster setpoints and synchronizes the
         drone's clock. An observer connection does neither and is excluded from control handover.
-        Observer mode does not prevent setters from sending commands.
+        Observer mode does not make the connection read-only: the drone acts on control messages
+        from observers. The SDK holds back motion input from a client that is not in control, see
+        [`allow_actuation_without_control`][blueye.sdk.drone.Drone.allow_actuation_without_control],
+        and sends everything else.
 
         Args:
             client_info (blueye.protocol.ClientInfo, optional):
@@ -1526,12 +1551,30 @@ class Drone:
         keeps the last motion input of the client that had control, so the thruster setpoints
         are zeroed when control has been taken.
 
+        The drone never gives control to an observer, so an observer that disconnected the
+        other clients would leave the drone with nobody in control. An observer connection
+        therefore raises before anything is sent. So does a client the drone has dropped,
+        which the drone lists as an observer, see
+        [`auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect].
+
         Args:
             timeout (int, optional): The timeout for taking control.
 
         Raises:
-            RuntimeError: If the client could not take control of the drone in the given time.
+            RuntimeError: If the client is connected as an observer, if the drone has dropped
+                it, or if it could not take control of the drone in the given time.
         """
+        if self._connected_as_observer:
+            raise RuntimeError(
+                "This client is connected as an observer, and the drone never gives control "
+                "to an observer. Disconnect and connect without connect_as_observer=True to "
+                "take control."
+            )
+        if self._dropped_by_drone:
+            raise RuntimeError(
+                "The drone has dropped this client and lists it as an observer, which it "
+                "never gives control. Disconnect and connect again to take control."
+            )
         start_time = time.time()
         client_in_control = self.get_client_in_control()
         while self.client_id != client_in_control:
