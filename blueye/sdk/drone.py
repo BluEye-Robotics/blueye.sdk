@@ -2,8 +2,12 @@
 from __future__ import annotations
 
 import atexit
+import collections
+import contextlib
 import logging
+import threading
 import time
+import uuid
 import weakref
 from datetime import datetime
 from typing import Any, Callable, Dict, List, Optional
@@ -19,15 +23,18 @@ from .camera import Camera
 from .connection import (
     CtrlClient,
     ReqRepClient,
+    RequestError,
     TelemetryClient,
     WatchdogPublisher,
     message_type_name,
 )
 from .constants import (
+    DEFAULT_REQUEST_TIMEOUT,
     EVENT_DRIVEN_TELEMETRY,
     IMU_ERROR_FLAGS,
     JETSON_MODELS,
     MINIMUM_BLUNUX_VERSION,
+    TELEMETRY_SILENCE_TIMEOUT,
 )
 from .guestport import (
     GenericServo,
@@ -277,19 +284,75 @@ class Telemetry:
                 If True, the message will be deserialized before being returned. If False, the raw
                 bytes will be returned.
 
+        A message that has not arrived since connecting is requested from the drone, which
+        answers with the last one it published. That request waits up to the drone's
+        [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] for the answer.
+
         Returns:
-            The latest message of the specified type, or None if no message has been received yet.
+            The latest message of the specified type, or None if no message has been received
+            yet. Also None when the message had to be requested and the drone did not answer in
+            time.
         """
         try:
             msg = self._parent_drone._telemetry_watcher.get(msg_type)
         except KeyError:
-            msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
+            try:
+                msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
+            except blueye.protocol.exceptions.ResponseTimeout:
+                return None
             if msg == b"":
                 return None
         if deserialize:
             return msg_type.deserialize(msg)
         else:
             return msg
+
+    def get_age(self, msg_type: proto.message.Message) -> Optional[float]:
+        """Get how long ago the latest telemetry message of the specified type arrived.
+
+        [`get`][blueye.sdk.drone.Telemetry.get] and the getters built on it return the last
+        message that arrived, however old it is. When the link to the drone drops they keep
+        returning it, and this is how to tell.
+
+        Args:
+            msg_type (proto.message.Message):
+                The message type to check. E.g., blueye.protocol.DepthTel.
+
+        Returns:
+            Seconds since the message arrived on the telemetry stream, or None if none has
+            arrived there since connecting. A message `get` had to request from the drone does
+            not count.
+        """
+        return self._parent_drone._telemetry_watcher.get_age(msg_type)
+
+
+class _ConnectionMonitor(threading.Thread):
+    """A thread that watches the connection of a drone, see `Drone._check_connection`.
+
+    It holds the drone weakly, so a dropped `Drone` object is not kept alive by it.
+    """
+
+    INTERVAL = 0.25
+
+    def __init__(self, parent_drone: "Drone"):
+        super().__init__(daemon=True)
+        self._parent_drone = weakref.ref(parent_drone)
+        self._exit_flag = threading.Event()
+
+    def run(self):
+        while not self._exit_flag.wait(self.INTERVAL):
+            drone = self._parent_drone()
+            if drone is None:
+                return
+            try:
+                drone._check_connection()
+            except Exception:
+                logger.exception("Checking the connection to the drone failed, trying again")
+            del drone
+
+    def stop(self):
+        """Stop the thread started by run()."""
+        self._exit_flag.set()
 
 
 # The drones that are connected right now, so that the interpreter can disconnect them on exit.
@@ -328,6 +391,8 @@ class Drone:
         timeout=10,
         disconnect_other_clients=False,
         connect_as_observer=False,
+        request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
+        auto_reconnect: bool = False,
         **connect_args: Dict[str, Any],
     ):
         """Initialize the Drone class.
@@ -343,11 +408,50 @@ class Drone:
                 Whether to disconnect other clients.
             connect_as_observer (bool, optional):
                 Whether to connect as an observer.
+            request_timeout (float, optional):
+                Seconds to wait for the drone to answer a request, see
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout].
+            auto_reconnect (bool, optional):
+                Whether to register with the drone again when it has dropped this client, see
+                [`auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect].
             **connect_args:
                 Additional keyword arguments to pass to the [`connect`][blueye.sdk.drone.Drone.connect]
                 method.
         """
         self._ip = ip
+        self.request_timeout: float = request_timeout
+        """Seconds to wait for the drone to answer a request, 2 unless set otherwise.
+
+        Camera parameters, the overlay, missions, telemetry rates and the connection itself are
+        requests the drone answers. This is the timeout of every request that is not given its
+        own, and it can be changed while connected. When it runs out the call raises
+        `blueye.protocol.exceptions.ResponseTimeout`.
+
+        The drone answers one request at a time across all of its clients, and some answers wait
+        up to 5 seconds on another service in the drone, so a short timeout fails on a busy
+        drone."""
+        self.auto_reconnect: bool = auto_reconnect
+        """Whether to register with the drone again when it has dropped this client.
+
+        The drone drops a client whose watchdog messages have been missing for more than 3
+        seconds, which a break in the Wi-Fi or tether link of 4 seconds or more causes. If the
+        client was in control, the drone has by then run its failsafe. When the watchdog
+        messages arrive again the drone lists the client as an observer named "Unknown device",
+        which is never given control. The SDK notices this in the drone's client list, sets
+        [`in_control`][blueye.sdk.drone.Drone.in_control] to False and logs a warning.
+
+        False, the default, leaves it there. Call
+        [`disconnect`][blueye.sdk.drone.Drone.disconnect] and
+        [`connect`][blueye.sdk.drone.Drone.connect] to be a regular client again.
+
+        True, the SDK registers again with the client information and observer setting of the
+        `connect()` call. The drone hands out a new `client_id`. Control goes to the client
+        that has been registered the longest among those that are not observers, so this
+        client gets it back when no other such client is connected. It then starts like a new
+        connection: every thruster setpoint is zeroed and the drone's clock is set. Lights, auto
+        modes and a mission the failsafe stopped are not restored.
+
+        Can be changed while connected."""
         self.camera = Camera(self, is_guestport_camera=False)
         """The main camera: recording, pictures and camera parameters.
 
@@ -383,14 +487,40 @@ class Drone:
         [`disconnect`][blueye.sdk.drone.Drone.disconnect]."""
         self.client_id: int = None
         """The id the drone assigned to this client when connecting, `None` before that."""
-        self.in_control: bool = False
-        """Whether this client held control when it connected or last took control.
-
-        Set by [`connect`][blueye.sdk.drone.Drone.connect] and
-        [`take_control`][blueye.sdk.drone.Drone.take_control]. Not updated when the drone hands
-        control to another client; compare
-        [`get_client_in_control`][blueye.sdk.drone.Drone.get_client_in_control] with
-        `client_id` for the current state."""
+        self._in_control = False
+        # Guards the control and registration state below, which the telemetry thread, the
+        # connection monitor and the caller's thread all update. Held only briefly.
+        self._control_lock = threading.Lock()
+        self._control_callbacks: Dict[str, Callable[[bool], None]] = {}
+        # Changes of in_control that the callbacks have not been told about yet, and the lock
+        # of the thread that is telling them, see _announce_control_changes
+        self._control_changes: "collections.deque[bool]" = collections.deque()
+        self._announce_lock = threading.Lock()
+        self._announcements_held = 0
+        # The value the callbacks were last told
+        self._announced_in_control = False
+        # Held while this client registers with or leaves the drone, so that a registration by
+        # the connection monitor and disconnect() do not cross
+        self._registration_lock = threading.RLock()
+        # What connect() registered with, for registering again
+        self._client_info: Optional[blueye.protocol.ClientInfo] = None
+        self._connected_as_observer = False
+        # The client info the drone stored for this client, from its reply to the registration.
+        # None if the reply did not list this client.
+        self._registered_info: Optional[blueye.protocol.ClientInfo] = None
+        # Whether a client list with this client in it has arrived since it registered, and
+        # when it registered. A list the drone published before the registration can arrive
+        # after the reply.
+        self._listed = False
+        self._registered_at = 0.0
+        # Set when the client list shows that the drone has dropped this client
+        self._dropped_by_drone = False
+        # Client lists that arrive before this time were published before the drone's last
+        # reply about who is in control, and are skipped
+        self._reply_grace_until = 0.0
+        self._telemetry_silent = False
+        self._clients_cb_id: Optional[str] = None
+        self._connection_monitor: Optional[_ConnectionMonitor] = None
         # Set by connect() from the drone's HTTP drone_info. Declared here, without a value, so
         # the reference documents them; reading one before connecting raises AttributeError.
         self.features: List[str]
@@ -742,13 +872,17 @@ class Drone:
         # Anything that fails from here on must not leave the threads behind. A watchdog thread
         # that outlives a failed connect() would pet the drone as client 0, which the drone takes
         # as the client in control whenever nobody is, and that keeps its failsafe from tripping.
-        try:
-            self._connect(
-                client_info, disconnect_other_clients, connect_as_observer, log_notifications
-            )
-        except BaseException:
-            self._stop_clients()
-            raise
+        # The control callbacks wait until the setup is done, see there
+        with self._hold_control_announcements():
+            try:
+                self._connect(
+                    client_info, disconnect_other_clients, connect_as_observer, log_notifications
+                )
+            except BaseException:
+                self._stop_clients()
+                # The callbacks are not told about control that a failed setup had for a moment
+                self._forget_passing_control_changes()
+                raise
         logger.debug("Connected in {:.2f} seconds".format(time.time() - time_connection_start))
 
     def _connect(
@@ -764,14 +898,21 @@ class Drone:
             connect_resp = self._req_rep_client.connect_client(
                 client_info=client_info, is_observer=connect_as_observer
             )
-        except blueye.protocol.exceptions.ResponseTimeout as e:
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError) as e:
             raise ConnectionError("Could not establish connection with drone") from e
         logger.info(f"Connection successful, client id: {connect_resp.client_id}")
         logger.info(f"Client id in control: {connect_resp.client_id_in_control}")
         logger.info(f"There are {len(connect_resp.connected_clients)-1} other clients connected")
-        self.client_id = connect_resp.client_id
-        self.in_control = connect_resp.client_id == connect_resp.client_id_in_control
+        self._client_info = client_info
+        self._connected_as_observer = connect_as_observer
+        self._apply_registration(connect_resp)
         self.connected = True
+        self._clients_cb_id = self.telemetry.add_msg_callback(
+            [blueye.protocol.ConnectedClientsTel],
+            Drone._connected_clients_callback,
+            False,
+            drone=self,
+        )
         if disconnect_other_clients and not self.in_control and not connect_as_observer:
             self.take_control()
         if self.in_control:
@@ -781,7 +922,7 @@ class Drone:
             # before its subscription is in place, so the zero is sent again at the end of the
             # connection setup, still ahead of the first pet a second from now.
             logger.debug("Disabling thrusters")
-            self.motion.zero_setpoints()
+            self.motion._send_zero()
             self._ctrl_client.flush()
         # The watchdog pets with our client id, so it starts once the drone has handed one out
         self._watchdog_publisher.start()
@@ -825,13 +966,25 @@ class Drone:
             logger.debug(f"Setting current time to {current_time} ({time_formatted})")
             self.config.set_drone_time(current_time)
             # Second zero, see above
-            self.motion.zero_setpoints()
+            self.motion._send_zero()
+        self._telemetry_silent = False
+        self._connection_monitor = _ConnectionMonitor(self)
+        self._connection_monitor.start()
         _connected_drones.add(self)
 
     def _stop_clients(self):
         """Stop the connection threads and leave clients that refuse to be used in their place."""
         self.connected = False
-        self.in_control = False
+        if self._connection_monitor is not None:
+            self._connection_monitor.stop()
+            self._connection_monitor = None
+        if self._clients_cb_id is not None:
+            self.telemetry.remove_msg_callback(self._clients_cb_id)
+            self._clients_cb_id = None
+        with self._control_lock:
+            self._dropped_by_drone = False
+            self._store_in_control(False)
+        self._announce_control_changes()
         if self._drone_info_cb_id is not None:
             self.telemetry.remove_msg_callback(self._drone_info_cb_id)
             self._drone_info_cb_id = None
@@ -868,49 +1021,64 @@ class Drone:
             timeout (float, optional): Seconds to wait for the zero setpoint and any other
                 queued control message to go out before the disconnect request is sent.
         """
-        if isinstance(self._req_rep_client, _NoConnectionClient):
-            # Never connected, already disconnected, or connect() failed and stopped the threads
-            return
-        if self.connected:
-            # No motion input from other threads or callbacks after this, so that the zero is
-            # the last input the drone gets from this client
-            in_control = self._has_control_now()
-            self.motion._stop_input(zero=in_control)
-            if in_control and not self._ctrl_client.flush(timeout):
-                logger.warning("The zero thruster setpoint did not go out before disconnecting")
-        self.connected = False
-        _connected_drones.discard(self)
-        try:
-            self._req_rep_client.disconnect_client(self.client_id)
-        except blueye.protocol.exceptions.ResponseTimeout:
-            # If there's no response the connection is likely already closed, so we can just
-            # continue to stop threads and disconnect
-            pass
-        self._stop_clients()
+        # The control callbacks are told once the connection is closed and no lock is held, so
+        # that one of them can connect again
+        with self._hold_control_announcements():
+            self._disconnect(timeout)
+
+    def _disconnect(self, timeout: float):
+        """disconnect() without the announcement to the control callbacks, see there."""
+        # A registration by the connection monitor finishes first, so that the client id the
+        # drone is told about below is the one it has
+        with self._registration_lock:
+            if isinstance(self._req_rep_client, _NoConnectionClient):
+                # Never connected, already disconnected, or connect() failed and stopped the
+                # threads
+                return
+            try:
+                if self.connected:
+                    # No motion input from other threads or callbacks after this, so that the
+                    # zero is the last input the drone gets from this client
+                    in_control = self._has_control_now()
+                    self.motion._stop_input(zero=in_control)
+                    if in_control and not self._ctrl_client.flush(timeout):
+                        logger.warning(
+                            "The zero thruster setpoint did not go out before disconnecting"
+                        )
+                self.connected = False
+                _connected_drones.discard(self)
+                try:
+                    self._req_rep_client.disconnect_client(self.client_id)
+                except (blueye.protocol.exceptions.ResponseTimeout, RequestError):
+                    # Without an answer the connection is likely closed already, and a drone
+                    # that could not handle the request drops the client when its watchdog
+                    # messages stop
+                    pass
+            finally:
+                # Whatever went wrong above, the watchdog thread must not outlive the connection
+                self._stop_clients()
 
     def _has_control_now(self) -> bool:
         """Whether this client should zero the thrusters before leaving.
 
-        `in_control` is set on connect and take_control, but it goes stale both ways: the drone
-        hands control to the oldest remaining client when the one in control leaves, and
-        another client can take control away. Motion input carries no client id, so a zero
-        from a displaced client would cut the new pilot's input. So the drone is asked for its
-        report rather than the cached telemetry is read. The drone answers with the last
-        `ConnectedClientsTel` it published, and it publishes once a second, so the report can be
-        up to about a second old: a client that lost control within that second still zeroes
-        once. Then:
+        Motion input carries no client id, so a zero from a client that has lost control would
+        cut the new pilot's input. `in_control` follows the client list the drone publishes,
+        but that telemetry can lag or have stopped, so the drone is asked for its report. The
+        drone answers with the last `ConnectedClientsTel` it published, and it publishes once a
+        second, so the report can be up to about a second old: a client that lost control
+        within that second still zeroes once. Then:
 
         - another client in control: no zero
         - this client in control: zero
         - nobody in control, which the drone reports for a moment after a handover, or no
-          report at all: whatever the flag says
+          report at all: whatever `in_control` says
         """
         try:
             # From the drone rather than the cached telemetry, at most a second old
             payload = self._req_rep_client.get_telemetry_msg(
                 blueye.protocol.ConnectedClientsTel
             ).payload.value
-        except blueye.protocol.exceptions.ResponseTimeout:
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError):
             return self.in_control
         if payload == b"":
             return self.in_control
@@ -920,6 +1088,318 @@ class Drone:
         if not client_in_control:
             return self.in_control
         return client_in_control == self.client_id
+
+    _REPLY_GRACE = 0.2
+    # How long after a registration a client list without the client counts as published
+    # before it. The drone drops no client sooner than 3 seconds after its registration.
+    _REGISTRATION_GRACE = 2.0
+
+    @property
+    def in_control(self) -> bool:
+        """Whether this client is in control of the drone.
+
+        Set from the drone's reply when connecting and by
+        [`take_control`][blueye.sdk.drone.Drone.take_control], and after that from the client
+        list the drone publishes once a second. So it follows a handover to or from another
+        client, and it turns False when the drone has dropped this client after a break in the
+        link, see [`auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect]. It is at most
+        about a second behind the drone while telemetry arrives, and keeps its last value
+        while it does not. False when not connected.
+
+        [`on_control_changed`][blueye.sdk.drone.Drone.on_control_changed] registers a function
+        to call when it changes.
+        """
+        return self._in_control
+
+    def on_control_changed(self, callback: Callable[[bool], None]) -> str:
+        """Register a function to call when this client gets or loses control of the drone.
+
+        The function is called with the new value of
+        [`in_control`][blueye.sdk.drone.Drone.in_control] each time it changes, also when
+        connecting and disconnecting. It stays registered across connections. Whenever the
+        client gets control, the SDK zeroes the thruster setpoints before it calls the function,
+        since the drone keeps the last motion input of the client that had control before. So
+        the function can set motion. On disconnecting it is called when the connection is
+        closed, so it can call `connect`.
+
+        It runs on the thread that noticed the change, most often the telemetry thread, so it
+        should return quickly. An exception it raises is logged and otherwise ignored.
+
+        Args:
+            callback (Callable[[bool], None]): The function to call.
+
+        Returns:
+            The id of the callback, for
+            [`remove_control_changed_callback`][blueye.sdk.drone.Drone.remove_control_changed_callback].
+        """
+        callback_id = uuid.uuid1().hex
+        with self._control_lock:
+            self._control_callbacks[callback_id] = callback
+        return callback_id
+
+    def remove_control_changed_callback(self, callback_id: str):
+        """Remove a function registered with `on_control_changed`.
+
+        Args:
+            callback_id (str): The id `on_control_changed` returned.
+        """
+        with self._control_lock:
+            if self._control_callbacks.pop(callback_id, None) is None:
+                logger.warning(f"Callback with id {callback_id} not found, ignoring")
+
+    def _store_in_control(self, in_control: bool) -> bool:
+        """Store whether this client is in control. For a caller that holds the control lock.
+
+        A change is queued for the callbacks, which `_announce_control_changes` calls once
+        the lock is released.
+
+        Returns:
+            Whether the value changed.
+        """
+        if in_control == self._in_control:
+            return False
+        self._in_control = in_control
+        self._control_changes.append(in_control)
+        if not in_control:
+            # What was set while in control must not go out with the first setter call
+            # after a later handover. Nothing is sent: the drone has another pilot now, or
+            # nobody, and then it drops motion input.
+            self.motion._forget_setpoints()
+        return True
+
+    def _zero_after_gaining_control(self):
+        """Clear the motion input the drone holds, for a client that was just given control.
+
+        The drone keeps the last motion input it received across a handover, from whoever had
+        control before.
+        """
+        try:
+            self.motion._send_zero()
+        except ConnectionError:
+            # disconnect() closed the connection meanwhile
+            pass
+
+    def _announce_control_changes(self):
+        """Call the control callbacks for the queued changes, in the order they happened.
+
+        One thread at a time announces, and nothing waits for it: a thread that finds another
+        one at it, or that is itself in a callback that caused the change, leaves the change
+        in the queue for the announcing thread. So every callback has been told about one
+        change before any is told about the next, and a callback is free to call
+        `disconnect()`.
+        """
+        while True:
+            if not self._announce_lock.acquire(blocking=False):
+                return
+            try:
+                while True:
+                    with self._control_lock:
+                        if self._announcements_held or not self._control_changes:
+                            break
+                        in_control = self._control_changes.popleft()
+                        self._announced_in_control = in_control
+                        callbacks = list(self._control_callbacks.values())
+                    logger.info(
+                        "In control of the drone" if in_control else "Not in control of the drone"
+                    )
+                    for callback in callbacks:
+                        try:
+                            callback(in_control)
+                        except Exception:
+                            logger.exception(f"Control callback {callback!r} raised, ignoring")
+            finally:
+                self._announce_lock.release()
+            with self._control_lock:
+                # A change queued while the lock was being released is announced here
+                if self._announcements_held or not self._control_changes:
+                    return
+
+    def _forget_passing_control_changes(self):
+        """Reduce the queued changes to the one, if any, from what the callbacks know to now."""
+        with self._control_lock:
+            self._control_changes.clear()
+            if self._in_control != self._announced_in_control:
+                self._control_changes.append(self._in_control)
+
+    @contextlib.contextmanager
+    def _hold_control_announcements(self):
+        """Keep changes made in the block from the control callbacks until the block is done.
+
+        For the setup that follows getting control: a callback that sets motion must run after
+        the thruster setpoints have been zeroed, or the zero would undo what it set.
+        """
+        with self._control_lock:
+            self._announcements_held += 1
+        try:
+            yield
+        finally:
+            with self._control_lock:
+                self._announcements_held -= 1
+            self._announce_control_changes()
+
+    def _apply_registration(self, connect_resp: blueye.protocol.ConnectClientRep) -> bool:
+        """Take the client id and the control state from the drone's reply to a registration.
+
+        Returns:
+            Whether the reply says that this client is in control.
+        """
+        registered_info = None
+        for client in connect_resp.connected_clients:
+            if client.client_id == connect_resp.client_id:
+                registered_info = client.client_info
+        in_control = connect_resp.client_id == connect_resp.client_id_in_control
+        with self._control_lock:
+            self.client_id = connect_resp.client_id
+            self._registered_info = registered_info
+            self._listed = False
+            self._registered_at = time.monotonic()
+            self._dropped_by_drone = False
+            self._store_in_control(in_control)
+        self._announce_control_changes()
+        return in_control
+
+    @staticmethod
+    def _connected_clients_callback(
+        msg_type: str, msg: blueye.protocol.ConnectedClientsTel, drone: Drone
+    ):
+        drone._update_from_client_list(msg)
+
+    def _update_from_client_list(self, msg: blueye.protocol.ConnectedClientsTel):
+        """Follow the client list the drone publishes.
+
+        The drone drops a client it has not had a watchdog message from for more than 3
+        seconds. A watchdog message from a client id it does not know makes it list that id
+        again, as an observer named "Unknown device". So a list without this client, or with
+        other client information for it than the drone stored when it registered, means that
+        the drone has dropped it.
+        """
+        with self._control_lock:
+            if not self.connected:
+                # A message that was already in flight when disconnect() ran. Checked with the
+                # lock held: disconnect() clears the control state under it.
+                return
+            if time.monotonic() < self._reply_grace_until:
+                return
+            entry = None
+            for client in msg.connected_clients:
+                if client.client_id == self.client_id:
+                    entry = client
+            if entry is None:
+                if (
+                    not self._listed
+                    and time.monotonic() - self._registered_at < self._REGISTRATION_GRACE
+                ):
+                    # Published before the drone registered this client
+                    return
+                dropped = True
+            else:
+                self._listed = True
+                dropped = (
+                    self._registered_info is not None and entry.client_info != self._registered_info
+                )
+            newly_dropped = dropped and not self._dropped_by_drone
+            self._dropped_by_drone = dropped
+            # In the same breath as the registration state it was judged by, so that a
+            # registration by the connection monitor cannot come in between
+            in_control = not dropped and msg.client_id_in_control == self.client_id
+            gained_control = self._store_in_control(in_control) and in_control
+            if gained_control:
+                # The callbacks are told after the zero below, so that what they set stays
+                self._announcements_held += 1
+            client_id = self.client_id
+        if gained_control:
+            try:
+                self._zero_after_gaining_control()
+            finally:
+                with self._control_lock:
+                    self._announcements_held -= 1
+        if newly_dropped:
+            logger.warning(
+                f"The drone has dropped this client (id {client_id}): its watchdog "
+                "messages did not arrive for more than 3 seconds. "
+                + (
+                    "Registering with the drone again."
+                    if self.auto_reconnect
+                    else "It is an observer until it disconnects and connects again."
+                )
+            )
+        self._announce_control_changes()
+
+    def _check_connection(self):
+        """Look for a silent link and a dropped client. Called by the connection monitor.
+
+        Telemetry that has stopped is only logged: whether the drone has dropped this client
+        shows in its client list once telemetry is back, and registering again before that
+        would leave the old client id in the list, possibly in control.
+        """
+        telemetry_watcher = self._telemetry_watcher
+        if not self.connected or isinstance(telemetry_watcher, _NoConnectionClient):
+            return
+        silence = telemetry_watcher.seconds_since_last_message()
+        if silence > TELEMETRY_SILENCE_TIMEOUT:
+            if not self._telemetry_silent:
+                self._telemetry_silent = True
+                logger.warning(
+                    f"No telemetry from the drone for {silence:.1f} seconds. The drone drops a "
+                    "client it has not heard from for more than 3 seconds."
+                )
+            return
+        if self._telemetry_silent:
+            self._telemetry_silent = False
+            logger.info("Telemetry from the drone is arriving again")
+        if self._dropped_by_drone and self.auto_reconnect:
+            # The control callbacks are told once the setup is done and no lock is held
+            with self._hold_control_announcements():
+                self._register_again()
+
+    def _register_again(self):
+        """Register with the drone as a new client, after it has dropped this one.
+
+        Runs on the connection monitor's thread, with the control announcements held. A
+        request that fails is tried again on the monitor's next round.
+        """
+        with self._registration_lock:
+            if not self.connected or not self._dropped_by_drone:
+                return
+            old_client_id = self.client_id
+            # A watchdog message from the client in control arms the thrusters. None goes out
+            # with the new client id before the zero setpoint has, as on connect().
+            self._watchdog_publisher.pause()
+            try:
+                self._register_and_set_up(old_client_id)
+            finally:
+                self._watchdog_publisher.resume()
+
+    def _register_and_set_up(self, old_client_id: int):
+        """The part of `_register_again` that runs with the watchdog paused."""
+        try:
+            connect_resp = self._req_rep_client.connect_client(
+                client_info=self._client_info, is_observer=self._connected_as_observer
+            )
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError) as e:
+            logger.warning(f"Could not register with the drone again, trying again: {e!r}")
+            return
+        # The watchdog thread reads client_id for every message, so it follows along. The
+        # drone drops the old id when its watchdog messages stop.
+        in_control = self._apply_registration(connect_resp)
+        logger.warning(
+            f"Registered with the drone again: client id {self.client_id}, was "
+            f"{old_client_id}, {'in control' if in_control else 'not in control'}"
+        )
+        if not in_control:
+            return
+        # As after connect(): no thrust left from before the break, and the drone's clock
+        # set. The control callbacks run after this, so what they set is not zeroed.
+        self.motion._send_zero()
+        if not self._ctrl_client.flush():
+            logger.warning("The zero thruster setpoint did not go out after registering again")
+        # Before the clock request, which can take long enough for the drone to drop a client
+        # that stays quiet
+        self._watchdog_publisher.resume()
+        try:
+            self.config.set_drone_time(int(time.time()))
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError) as e:
+            logger.warning(f"Could not set the drone's clock after registering again: {e!r}")
 
     def __enter__(self) -> Drone:
         """Use the drone in a `with` block, see [`__exit__`][blueye.sdk.drone.Drone.__exit__]."""
@@ -1042,7 +1522,9 @@ class Drone:
     def take_control(self, timeout=1):
         """Take control of the drone, disconnecting other clients.
 
-        Will disconnect other clients until the client is in control of the drone.
+        Will disconnect other clients until the client is in control of the drone. The drone
+        keeps the last motion input of the client that had control, so the thruster setpoints
+        are zeroed when control has been taken.
 
         Args:
             timeout (int, optional): The timeout for taking control.
@@ -1057,7 +1539,13 @@ class Drone:
                 raise RuntimeError("Could not take control of the drone in the given time")
             resp = self._req_rep_client.disconnect_client(client_in_control)
             client_in_control = resp.client_id_in_control
-        self.in_control = True
+        with self._hold_control_announcements():
+            with self._control_lock:
+                # A client list published before the drone's reply can still be on its way
+                self._reply_grace_until = time.monotonic() + self._REPLY_GRACE
+                gained_control = self._store_in_control(True)
+            if gained_control:
+                self._zero_after_gaining_control()
 
     def get_lights(self) -> Optional[float]:
         """Get the intensity of the drone lights.
@@ -1249,11 +1737,12 @@ class Drone:
 
     active_video_streams = deprecated_property("get_active_video_streams")
 
-    def ping(self, timeout: float = 1.0):
+    def ping(self, timeout: Optional[float] = None):
         """Ping the drone.
 
         Args:
-            timeout (float, optional): The timeout for the ping request.
+            timeout (float, optional): Seconds to wait for the answer. Left out,
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] is used.
 
         Raises:
             blueye.protocol.exceptions.ResponseTimeout:

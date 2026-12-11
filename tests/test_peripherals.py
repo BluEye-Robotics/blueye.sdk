@@ -482,9 +482,8 @@ def test_discovery_does_not_depend_on_the_gpdrone_feature(mocked_drone):
     # The mocked drone info lists no "gpdrone" feature, yet connect() must still wait for the
     # guest port information from the drone instead of settling on an empty list.
     assert "gpdrone" not in mocked_drone.features
-    mocked_drone._telemetry_watcher.add_callback.assert_called_once()
-    args, _ = mocked_drone._telemetry_watcher.add_callback.call_args
-    assert args[0] == [bp.DroneInfoTel]
+    filters = [call.args[0] for call in mocked_drone._telemetry_watcher.add_callback.call_args_list]
+    assert filters.count([bp.DroneInfoTel]) == 1
 
 
 def test_rediscovery_drops_devices_that_are_gone(mocked_drone):
@@ -570,7 +569,8 @@ def test_connect_with_a_cached_report_with_guest_ports(
     drone.connect()
 
     assert isinstance(drone.laser, blueye.sdk.guestport.Laser)
-    drone._telemetry_watcher.add_callback.assert_not_called()
+    filters = [call.args[0] for call in drone._telemetry_watcher.add_callback.call_args_list]
+    assert [bp.DroneInfoTel] not in filters
 
 
 def test_blueye_scaling_laser_is_a_laser(mocked_drone):

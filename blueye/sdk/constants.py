@@ -12,6 +12,12 @@ Features that need a newer version than this are listed in the Blunux versions p
 documentation.
 """
 
+DEFAULT_REQUEST_TIMEOUT = 2.0
+"""Seconds the SDK waits for the drone to answer a request, unless told otherwise.
+
+See [`Drone.request_timeout`][blueye.sdk.drone.Drone.request_timeout].
+"""
+
 JETSON_MODELS = frozenset({bp.Model.MODEL_X3_ULTRA, bp.Model.MODEL_X7})
 """Drone models built on the NVIDIA Jetson platform.
 
@@ -52,6 +58,15 @@ IMU_ERROR_FLAGS = frozenset({"imu_1", "imu_2", "imu_hp", "imu_attitude"})
 
 Drones running older Blunux do not report them, and the flags read as false there, so
 [`get_error_flags`][blueye.sdk.drone.Drone.get_error_flags] leaves them out on those drones.
+"""
+
+
+TELEMETRY_SILENCE_TIMEOUT = 2.0
+"""Seconds without any telemetry before the SDK logs that the drone has gone quiet.
+
+The drone publishes several messages many times a second, so this long without one means the
+link is down. The drone drops a client whose watchdog messages have been missing for more than
+3 seconds, see [`Drone.auto_reconnect`][blueye.sdk.drone.Drone.auto_reconnect].
 """
 
 

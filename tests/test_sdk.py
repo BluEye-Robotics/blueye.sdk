@@ -10,7 +10,8 @@ from freezegun import freeze_time
 
 from blueye.sdk import Drone
 from blueye.sdk.camera import Camera
-from blueye.sdk.constants import MINIMUM_BLUNUX_VERSION
+from blueye.sdk.connection import RequestFailed
+from blueye.sdk.constants import DEFAULT_REQUEST_TIMEOUT, MINIMUM_BLUNUX_VERSION
 from tests.conftest import DRONE_INFO_X3
 
 
@@ -1004,3 +1005,62 @@ class TestContextManagerAndExit:
         with caplog.at_level("WARNING", logger="blueye.sdk.drone"):
             _disconnect_at_exit()
         assert "Could not disconnect" in caplog.text
+
+
+def test_telemetry_get_returns_none_when_the_fallback_request_times_out(mocked_drone):
+    mocked_drone._req_rep_client.get_telemetry_msg.side_effect = bp.exceptions.ResponseTimeout
+
+    assert mocked_drone.telemetry.get(bp.DepthTel) is None
+    assert mocked_drone.get_depth() is None
+
+
+def test_request_timeout_defaults_to_two_seconds(mocked_drone):
+    assert mocked_drone.request_timeout == DEFAULT_REQUEST_TIMEOUT == 2.0
+
+
+def test_request_timeout_can_be_set_when_creating_the_drone(mocked_requests):
+    drone = Drone(auto_connect=False, request_timeout=6)
+
+    assert drone.request_timeout == 6
+
+
+@pytest.mark.parametrize("failing_request", ["get_telemetry_msg", "disconnect_client"])
+def test_disconnect_stops_the_threads_when_the_drone_answers_with_an_error(
+    mocked_drone, failing_request
+):
+    req_rep = mocked_drone._req_rep_client
+    watchdog = mocked_drone._watchdog_publisher
+    getattr(req_rep, failing_request).side_effect = RequestFailed
+
+    mocked_drone.disconnect()
+
+    watchdog.stop.assert_called_once()
+    req_rep.stop.assert_called_once()
+    assert not mocked_drone.connected
+
+
+def test_disconnect_stops_the_threads_when_it_fails(mocked_drone):
+    watchdog = mocked_drone._watchdog_publisher
+    mocked_drone._req_rep_client.disconnect_client.side_effect = ZeroDivisionError
+
+    with pytest.raises(ZeroDivisionError):
+        mocked_drone.disconnect()
+
+    watchdog.stop.assert_called_once()
+
+
+def test_connect_raises_connection_error_when_the_drone_answers_with_an_error(
+    mocked_drone_not_connected, mocked_req_rep_client, mocked_telemetry_client
+):
+    mocked_req_rep_client.return_value.connect_client.side_effect = RequestFailed
+
+    with pytest.raises(ConnectionError):
+        mocked_drone_not_connected.connect()
+
+
+def test_ping_uses_the_request_timeout_unless_given_one(mocked_drone):
+    mocked_drone.ping()
+    mocked_drone._req_rep_client.ping.assert_called_with(None)
+
+    mocked_drone.ping(timeout=0.5)
+    mocked_drone._req_rep_client.ping.assert_called_with(0.5)
