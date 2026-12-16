@@ -28,16 +28,22 @@ go_to_seabed_mission = prepare_new_mission(
 )
 ```
 
+The drone accepts at most 50 instructions in a mission, and at most 300 m between two consecutive waypoints. Instructions between two waypoints do not shorten the leg: the drone measures from one waypoint to the next one in the list. `prepare_new_mission` raises `ValueError` for a mission that breaks either limit. While the mission runs the drone also measures the distance to the waypoint it is heading for, and aborts the mission when that is more than 300 m. So the first waypoint has to be within 300 m of where the drone is when it starts on it.
+
 ## Loading and running the mission
-With the mission created we can now transfer it to the drone and run it. The easiest way to do this is to use the [`load_and_run`][blueye.sdk.mission.Mission.load_and_run] method, which will transfer the mission the drone, wait for it to become ready and then start the mission.
+With the mission created we can now transfer it to the drone and run it. The easiest way to do this is to use the [`load_and_run`][blueye.sdk.mission.Mission.load_and_run] method. It clears any previous mission, transfers the new one, waits for it to become ready, starts it and waits for the drone to report that it has started.
 
-`load_and_run` returns as soon as the drone has been told to start. Keep the script connected until the mission has ended: the SDK pets the drone's watchdog from a background thread, and when the script exits the drone aborts the mission about 3 seconds later. See [Connecting to the drone](connecting.md) for what else the drone does then.
+`load_and_run` raises an exception when one of the steps fails:
 
-A mission does not always end in `MISSION_STATE_COMPLETED`. The drone aborts it (`MISSION_STATE_ABORTED`) when it loses its position for more than 3 seconds, when it is stuck, when a waypoint is too far away, or when the watchdog fires. A mission with waypoints that is started without a valid position ends in `MISSION_STATE_FAILED_TO_START_MISSION`. Another client can clear the mission, which shows as `MISSION_STATE_INACTIVE`, or load its own in place of yours, which passes through `MISSION_STATE_INACTIVE` to `MISSION_STATE_READY` or `MISSION_STATE_FAILED_TO_LOAD_MISSION`. A restart of the drone's mission node also reports `MISSION_STATE_INACTIVE`. Wait for all of these, and treat a status of `None` as not reported yet. `load_and_run` returns after the drone has reported `MISSION_STATE_READY` for the new mission, so an `INACTIVE` read afterwards is not left over from before it. A replacement loaded within the same second can show `MISSION_STATE_READY` without an `INACTIVE` in between, which the loop below does not catch; a script that must detect that can give its mission a nonzero `mission_id` and compare it with `MissionStatus.id`, which the drone reports for the mission it holds.
+- `RuntimeError` when the drone does not accept the mission. A mission built with `prepare_new_mission` is within the limits above, but one imported from a file or built by hand may not be.
+- `RuntimeError` when the drone cannot start the mission (`MISSION_STATE_FAILED_TO_START_MISSION`). A mission with waypoints needs a valid position, see [Sensor requirements](#sensor-requirements).
+- `TimeoutError` when the drone does not react within the `timeout` given for each step, 2 seconds by default.
+
+The drone gives the reason in a notification, and `load_and_run` adds the warnings and errors it received to the exception message, for example `The drone could not start the mission. The drone reported NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN.` The drone's mission node sends at most one notification every 2.5 seconds, so the reason is missing from the message when the drone had other notifications to send first.
+
+Once the mission runs, [`wait_until_done`][blueye.sdk.mission.Mission.wait_until_done] waits for it to end and returns the state it ended in. Keep the script connected until then: the SDK pets the drone's watchdog from a background thread, and when the script exits the drone aborts the mission about 3 seconds later. See [Connecting to the drone](connecting.md) for what else the drone does then.
 
 ```python
-import time
-
 import blueye.protocol as bp
 from blueye.sdk import Drone
 
@@ -45,21 +51,24 @@ d = Drone()
 
 d.mission.load_and_run(go_to_seabed_mission)
 
-end_states = (
-    bp.MissionState.MISSION_STATE_COMPLETED,
-    bp.MissionState.MISSION_STATE_ABORTED,
-    bp.MissionState.MISSION_STATE_FAILED_TO_START_MISSION,
-    bp.MissionState.MISSION_STATE_FAILED_TO_LOAD_MISSION,
-    bp.MissionState.MISSION_STATE_INACTIVE,
-)
-status = d.mission.get_status()
-while status is None or status.state not in end_states:
-    time.sleep(0.1)
-    status = d.mission.get_status()
-print(f"Mission ended with state {status.state.name}")
+state = d.mission.wait_until_done()
+if state != bp.MissionState.MISSION_STATE_COMPLETED:
+    print(f"The mission ended with state {state.name}")
 
 d.disconnect()
 ```
+
+A mission does not always end in `MISSION_STATE_COMPLETED`, so check the state `wait_until_done` returns:
+
+| State | Meaning |
+| --- | --- |
+| `MISSION_STATE_COMPLETED` | The drone has carried out every instruction. |
+| `MISSION_STATE_ABORTED` | The drone gave up: it lost its position for more than 3 seconds, it is stuck, a waypoint is too far away, or the watchdog fired. |
+| `MISSION_STATE_INACTIVE` | The mission was cleared, by this script or by another client, or the drone's mission node restarted. |
+| `MISSION_STATE_FAILED_TO_START_MISSION` | The drone could not start or resume the mission. |
+| `MISSION_STATE_FAILED_TO_LOAD_MISSION` | Another client sent a mission that the drone did not accept. |
+
+[`pause`][blueye.sdk.mission.Mission.pause] pauses a running mission, and [`run`][blueye.sdk.mission.Mission.run] resumes a paused or aborted one with the instruction that was interrupted. A completed mission cannot be run again, send it again instead. `wait_until_done` keeps waiting while the mission is paused, and takes a `timeout` for scripts that should give up. Another client can also load its own mission in place of yours. That passes through `MISSION_STATE_INACTIVE`, which ends the wait unless it comes and goes between two reads of the state. A script that must detect a replacement can give its mission a nonzero `mission_id` and compare it with `MissionStatus.id`, which the drone reports for the mission it holds.
 
 ## Sensor requirements
 
@@ -77,9 +86,30 @@ Some instructions need a sensor the drone may not have. The drone checks them wh
 The drone also aborts a mission when a waypoint is more than 300 m away, when it detects that it is stuck (`NOTIFICATION_TYPE_DRONE_IS_STUCK`), and when the client in control stops petting the watchdog, see [Connecting to the drone](connecting.md). `PositionEstimateTel.position_estimate.is_valid` is the position validity the mission checks, `navigation_sensors` in the same message lists each sensor with its own validity, and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid.
 
 ## Getting status updates from the mission
-The mission progress is published through the [`NotificationTel`][blueye.protocol.types.telemetry.NotificationTel] messages. These messages can be read manually with the usual telemetry methods, ie. [`telemetry.get`][blueye.sdk.drone.Telemetry.get] or [`telemetry.add_msg_callback`][blueye.sdk.drone.Telemetry.add_msg_callback].
+The drone reports mission progress and problems as notifications: a mission was loaded or started, a waypoint was reached, an instruction was skipped, the drone is stuck. [`add_notification_callback`][blueye.sdk.drone.Drone.add_notification_callback] calls a function once for each new notification, with the [`Notification`][blueye.protocol.types.message_formats.Notification] and its decoded value:
 
-Alternatively, if one initializes the Drone object with `log_notifications=True`, the notifications will be logged with pythons `logging` module. This is the recommended way to get notified about mission progress.
+```python
+import blueye.protocol as bp
+from blueye.sdk import Drone
+
+def on_notification(notification, value):
+    print(notification.timestamp, notification.type_, notification.level, value)
+
+d = Drone()
+callback_id = d.add_notification_callback(
+    on_notification,
+    levels=[
+        bp.NotificationLevel.NOTIFICATION_LEVEL_WARNING,
+        bp.NotificationLevel.NOTIFICATION_LEVEL_ERROR,
+    ],
+)
+```
+
+`types` and `levels` limit the callback to some notification types or levels, and [`remove_notification_callback`][blueye.sdk.drone.Drone.remove_notification_callback] removes it again. Progress is sent at `NOTIFICATION_LEVEL_INFO`, problems as warnings and errors.
+
+The drone's mission node queues its notifications and sends at most one every 2.5 seconds, each with the time it was made. So a notification can reach the callback several seconds after the event, later when the drone has made many, and the mission state can change before the notification that explains it arrives. Read the state from [`get_status`][blueye.sdk.mission.Mission.get_status] and use notifications for the reasons.
+
+Alternatively, if one initializes the Drone object with `log_notifications=True`, the notifications will be logged with pythons `logging` module.
 
 ```python
 from blueye.sdk import Drone
