@@ -2,6 +2,14 @@
 
 The SDK supports creating and running missions on the drone using the [`mission`][blueye.sdk.mission.Mission] attribute of the [`Drone`][blueye.sdk.drone.Drone] class. Missions are created using a set of instructions that define the actions the drone should perform.
 
+## Prerequisites
+
+- A client in control has to stay connected while the mission runs. The drone aborts the mission when the client in control stops petting its watchdog for 3 seconds, which is what happens when a script that is in control exits, see [Connecting to the drone](connecting.md).
+- The drone takes mission requests from every connected client, observers included. A second client can load, pause or clear a mission, so agree on who runs missions when several clients are connected.
+- Instructions that move the drone horizontally need a position, and some need an altitude sensor or a servo, see [Sensor requirements](#sensor-requirements). Depth, surface and seabed instructions, waits, camera and tilt instructions run on any drone.
+- Every Blunux version the SDK connects to runs missions. Where an instruction behaves differently on an older version, the [instruction reference](#instruction-reference) says so.
+- The drone has to be in the water for anything but tilt, camera and wait instructions. The mission autopilot runs the thrusters, and a completed mission leaves auto depth on.
+
 ## Creating a mission
 As an example we will create a mission that goes to the seabed, takes a picture with the main camera, and returns to the surface.
 
@@ -20,18 +28,7 @@ take_picture = create_camera_instruction(bp.CameraAction.CAMERA_ACTION_TAKE_PHOT
 go_to_surface = create_go_to_surface_instruction()
 ```
 
-| Helper | The drone |
-| --- | --- |
-| [`create_waypoint_instruction`][blueye.sdk.mission.create_waypoint_instruction] | Goes to a position, and to a depth or a height above the seabed on the way when one is given. |
-| [`create_depth_instruction`][blueye.sdk.mission.create_depth_instruction] | Goes to a depth, or to a height above the seabed. |
-| [`create_go_to_surface_instruction`][blueye.sdk.mission.create_go_to_surface_instruction] | Goes to the surface. |
-| [`create_go_to_seabed_instruction`][blueye.sdk.mission.create_go_to_seabed_instruction] | Goes down to the seabed. |
-| [`create_go_to_home_instruction`][blueye.sdk.mission.create_go_to_home_instruction] | Goes to the pilot's position, see [Go to home](#go-to-home). |
-| [`create_wait_instruction`][blueye.sdk.mission.create_wait_instruction] | Waits a number of seconds. |
-| [`create_camera_instruction`][blueye.sdk.mission.create_camera_instruction] | Takes a picture, takes pictures at an interval in time or distance, or starts or stops a recording. |
-| [`create_tilt_camera_instruction`][blueye.sdk.mission.create_tilt_camera_instruction] | Tilts the main camera. |
-| [`create_tilt_multibeam_instruction`][blueye.sdk.mission.create_tilt_multibeam_instruction] | Tilts the multibeam sonar with its servo. |
-| [`create_control_mode_instruction`][blueye.sdk.mission.create_control_mode_instruction] | Switches auto depth, auto altitude, auto heading or station keeping on or off. |
+The [instruction reference](#instruction-reference) below lists the helpers and what the drone does with each instruction.
 
 Each helper returns an [`Instruction`][blueye.protocol.types.mission_planning.Instruction], which can also be built directly, for example `bp.Instruction(wait_for_command={"wait_for_seconds": 4})`.
 
@@ -46,9 +43,26 @@ go_to_seabed_mission = prepare_new_mission(
 )
 ```
 
-`prepare_new_mission` also takes a `default_surge_speed` and a `default_heave_speed` for the mission. The drone uses them where an instruction has no speed of its own: the surge speed on the way home in a go to home instruction, which it travels at 0.6 m/s otherwise. The helpers above give every other instruction its own speed. Blunux 4 does not read the mission defaults.
+### Mission-level settings
 
-The drone accepts at most 50 instructions in a mission, and at most 300 m between two consecutive waypoints. Instructions between two waypoints do not shorten the leg: the drone measures from one waypoint to the next one in the list. `prepare_new_mission` raises `ValueError` for a mission that breaks either limit. While the mission runs the drone also measures the distance to the waypoint it is heading for, and aborts the mission when that is more than 300 m. So the first waypoint has to be within 300 m of where the drone is when it starts on it.
+| Argument of `prepare_new_mission` | Meaning |
+| --- | --- |
+| `mission_id` | A number for telling missions apart. The drone reports the id of the mission it holds in `MissionStatus.id`. The Blueye app uses its client id here. |
+| `mission_name` | Kept in the mission and in an exported file. The drone does not store it: [`get_active`][blueye.sdk.mission.Mission.get_active] returns the mission with an empty name. |
+| `default_surge_speed` | The horizontal speed in m/s where an instruction has none of its own, which is the case on the way home in a go to home instruction. The drone uses 0.6 m/s when it is left out. |
+| `default_heave_speed` | The vertical speed in m/s for go to surface and go to seabed instructions without a speed. The helpers always give them one. The drone uses 0.3 m/s when it is left out. |
+| `default_circle_of_acceptance` | Stored in the mission. The drone does not apply it, so every waypoint needs its own circle of acceptance, which [`create_waypoint_instruction`][blueye.sdk.mission.create_waypoint_instruction] gives it. |
+
+Blunux 4 does not read the three defaults. The drone fills in the rest of the [`Mission`][blueye.protocol.types.mission_planning.Mission] message when it loads the mission: `get_active` returns it with the path segments between the waypoints, the total distance and the estimated duration.
+
+### Limits
+
+- At most 50 instructions, and at least one.
+- At most 300 m between two consecutive waypoints. Instructions between two waypoints do not shorten the leg: the drone measures from one waypoint to the next one in the list.
+- While the mission runs the drone also measures the distance to the waypoint it is heading for, and aborts the mission when that is more than 300 m. So the first waypoint has to be within 300 m of where the drone is when it starts on it.
+- At most one hour. The drone estimates the time the rest of the mission takes, waits included, and aborts a running mission whose estimate is above 3600 seconds.
+
+`prepare_new_mission` raises `ValueError` for a mission with more than 50 instructions or with a leg that is too long. The drone checks the other limits.
 
 ## Loading and running the mission
 With the mission created we can now transfer it to the drone and run it. The easiest way to do this is to use the [`load_and_run`][blueye.sdk.mission.Mission.load_and_run] method. It clears any previous mission, transfers the new one, waits for it to become ready, starts it and waits for the drone to report that it has started.
@@ -88,7 +102,55 @@ A mission does not always end in `MISSION_STATE_COMPLETED`, so check the state `
 | `MISSION_STATE_FAILED_TO_START_MISSION` | The drone could not start or resume the mission. |
 | `MISSION_STATE_FAILED_TO_LOAD_MISSION` | Another client sent a mission that the drone did not accept. |
 
-[`pause`][blueye.sdk.mission.Mission.pause] pauses a running mission, and [`run`][blueye.sdk.mission.Mission.run] resumes a paused or aborted one with the instruction that was interrupted. A completed mission cannot be run again, send it again instead. `wait_until_done` keeps waiting while the mission is paused, and takes a `timeout` for scripts that should give up. Another client can also load its own mission in place of yours. That passes through `MISSION_STATE_INACTIVE`, which ends the wait unless it comes and goes between two reads of the state. A script that must detect a replacement can give its mission a nonzero `mission_id` and compare it with `MissionStatus.id`, which the drone reports for the mission it holds.
+`wait_until_done` keeps waiting while the mission is paused, see [Pausing, aborts and resuming](#pausing-aborts-and-resuming), and takes a `timeout` for scripts that should give up. Another client can also load its own mission in place of yours. That passes through `MISSION_STATE_INACTIVE`, which ends the wait unless it comes and goes between two reads of the state. A script that must detect a replacement can give its mission a nonzero `mission_id` and compare it with `MissionStatus.id`, which the drone reports for the mission it holds.
+
+## Instruction reference
+
+The drone carries out the instructions in list order, one at a time. An instruction that moves the drone is done when the drone has arrived. The others are done at once, and the mission moves on while the camera tilts or a recording runs.
+
+| Instruction | What the drone does | Done when | Notes |
+| --- | --- | --- | --- |
+| Waypoint<br>[`create_waypoint_instruction`][blueye.sdk.mission.create_waypoint_instruction]<br>`waypoint_command` | Steers to the position at `speed_to_target` with the surge and yaw autopilot, and slows down close to it. With a depth set point it goes to that depth, or that height above the seabed, on the way. | The drone is within `circle_of_acceptance` of the position, and within 0.1 m of the depth when there is one. | Needs a valid position. The heading is the autopilot's: there is no way to ask for a heading at a waypoint. With a depth set point the drone holds the position and the depth when it arrives. Blunux versions before 6.0 ignore a depth of 0 and keep the drone's depth. |
+| Depth<br>[`create_depth_instruction`][blueye.sdk.mission.create_depth_instruction]<br>`depth_set_point_command` | Moves vertically at `speed_to_depth` with the heave autopilot, to a depth below the surface or a height above the seabed. | The drone is within 0.1 m of the target. | The drone then holds the depth with auto depth, or the height with auto altitude. A height above the seabed needs an altitude sensor, see [Sensor requirements](#sensor-requirements). |
+| Go to surface<br>[`create_go_to_surface_instruction`][blueye.sdk.mission.create_go_to_surface_instruction]<br>`go_to_surface_command` | Ascends with the heave autopilot. | The drone is at the surface and has stopped rising. | The drone then holds the surface with auto depth. |
+| Go to seabed<br>[`create_go_to_seabed_instruction`][blueye.sdk.mission.create_go_to_seabed_instruction]<br>`go_to_seabed_command` | Descends with the heave autopilot. | The drone stops against the bottom, or an altitude sensor reads less than 1 m. | Needs no altitude sensor. The drone then holds its depth with auto depth. |
+| Go to home<br>[`create_go_to_home_instruction`][blueye.sdk.mission.create_go_to_home_instruction]<br>`go_to_home_command` | Steers to the pilot's position at the mission's default surge speed and keeps its depth. | The drone is within 6 m of the pilot's position. | Needs a valid position and the pilot's position, see [Go to home](#go-to-home). The drone does not read the command's `desired_speed`. |
+| Wait<br>[`create_wait_instruction`][blueye.sdk.mission.create_wait_instruction]<br>`wait_for_command` | Switches station keeping on and waits. | `wait_for_seconds` have passed. | Station keeping holds the position only with a valid position from a DVL or the Blueye GNSS. Time spent paused counts as waited. |
+| Camera<br>[`create_camera_instruction`][blueye.sdk.mission.create_camera_instruction]<br>`camera_command` | Takes a picture, starts a series of pictures a number of seconds or meters apart (`action_param`), stops the series, or starts or stops a video recording. | At once. | Pictures in a series are taken while the mission runs, and the series ends when the mission completes or is cleared. A recording keeps running after the mission until it is stopped. Pictures by distance need a valid position. |
+| Tilt camera<br>[`create_tilt_camera_instruction`][blueye.sdk.mission.create_tilt_camera_instruction]<br>`tilt_main_camera_command` | Tilts the main camera to an angle in degrees. | At once, before the camera has reached the angle. | The drone limits the angle to the tilt range of the model, see [Blueye drone models](models.md). Follow it with a wait when the next instruction needs the camera in place. |
+| Tilt multibeam<br>[`create_tilt_multibeam_instruction`][blueye.sdk.mission.create_tilt_multibeam_instruction]<br>`tilt_multibeam_command` | Turns the multibeam servo to an angle in degrees. | At once. | Skipped without a multibeam servo on a guest port. |
+| Control mode<br>[`create_control_mode_instruction`][blueye.sdk.mission.create_control_mode_instruction]<br>`control_mode_command` | Switches to auto depth, auto altitude or manual vertically, and to auto heading, station keeping or manual horizontally. | At once. | The modes need the same sensors as outside a mission, see [Auto modes and what they need](movement/from-the-CLI.md#auto-modes-and-what-they-need). |
+
+When the last instruction is done, the state becomes `MISSION_STATE_COMPLETED` and the drone switches on auto depth, and station keeping when it has a position to hold.
+
+Two fields of the protocol are not in use yet. The drone does not carry out a `survey_command`: it leaves the instruction out when it loads the mission. It does not read `auto_continue` either, so a mission cannot be made to pause after an instruction.
+
+## Pausing, aborts and resuming
+
+[`pause`][blueye.sdk.mission.Mission.pause] stops a running mission. The drone switches the mission autopilot off and station keeping on, and reports `MISSION_STATE_PAUSED`. Station keeping needs a valid position from a DVL or the Blueye GNSS; without one nothing holds the position. The pause does not switch auto depth on, and the mission's heave autopilot switches it off when it starts a descent or an ascent. After a pause in the middle of one nothing holds the depth: call `drone.motion.enable_auto_depth(True)` to hold it.
+
+The drone aborts a mission on its own, and reports `MISSION_STATE_ABORTED`, when:
+
+- it has had no valid position for 3 seconds during a waypoint
+- the waypoint it is heading for is more than 300 m away
+- it is stuck: it does not make the speed the autopilot asks for, horizontally or vertically (`NOTIFICATION_TYPE_DRONE_IS_STUCK`)
+- the rest of the mission is estimated to take more than an hour
+- the client in control stops petting the watchdog, see [Connecting to the drone](connecting.md)
+- a client switches an auto mode while an instruction is moving the drone, for example with [`enable_auto_heading`][blueye.sdk.motion.Motion.enable_auto_heading]. Motion input such as `set_surge` does not abort the mission.
+
+After an abort the mission autopilot is off and the drone holds its position with station keeping, when it has a valid position.
+
+[`run`][blueye.sdk.mission.Mission.run] resumes a paused or aborted mission with the instruction that was interrupted. The instructions that were done stay done, and a waypoint is approached from where the drone is now. What `run` does depends on the state:
+
+| State | `run` |
+| --- | --- |
+| `MISSION_STATE_READY` | Starts the mission. |
+| `MISSION_STATE_PAUSED`, `MISSION_STATE_ABORTED` | Resumes with the interrupted instruction. |
+| `MISSION_STATE_RUNNING` | Does nothing. |
+| `MISSION_STATE_FAILED_TO_START_MISSION` | Tries to start again, which helps once the reason is gone, for example when the drone has a position again. |
+| `MISSION_STATE_COMPLETED`, `MISSION_STATE_INACTIVE` | The drone reports `MISSION_STATE_FAILED_TO_START_MISSION` with a `NOTIFICATION_TYPE_NO_MISSION_LOADED` notification. Send the mission again to run it once more. |
+
+[`clear`][blueye.sdk.mission.Mission.clear] removes the mission in any state. The autopilot is switched off and no auto mode is switched on in its place.
 
 ## Following and overriding the autopilot
 
@@ -168,15 +230,21 @@ callback_id = d.add_notification_callback(
 
 The drone's mission node queues its notifications and sends at most one every 2.5 seconds, each with the time it was made. So a notification can reach the callback several seconds after the event, later when the drone has made many, and the mission state can change before the notification that explains it arrives. Read the state from [`get_status`][blueye.sdk.mission.Mission.get_status] and use notifications for the reasons.
 
-Alternatively, if one initializes the Drone object with `log_notifications=True`, the notifications will be logged with pythons `logging` module.
+Alternatively, if one initializes the Drone object with `log_notifications=True`, the notifications will be logged with pythons `logging` module. The drone sends mission progress at info level, which Python's logging does not show by default, so set the level to `INFO` as well:
 
 ```python
+import logging
+
 from blueye.sdk import Drone
+
+logging.basicConfig(level=logging.INFO)
 
 d = Drone(log_notifications=True)
 ```
 
-The termial output can however quickly become cluttered when the logs are being printed inbetween the program output. In such cases, it can be useful to run the program in one terminal and then run a separate terminal to read the logs. This can be accomplished by configuring a simple TCP server to listen for log messages. See the [Receiving logs in another terminal](logs/runtime-logs.md#receiving-logs-in-another-terminal) section for an example of how to do this.
+Without the `basicConfig` line only warnings and errors are printed, such as `NOTIFICATION_TYPE_DRONE_IS_STUCK`.
+
+The terminal output can however quickly become cluttered when the logs are being printed in between the program output. In such cases, it can be useful to run the program in one terminal and then run a separate terminal to read the logs. This can be accomplished by configuring a simple TCP server to listen for log messages. See the [Receiving logs in another terminal](logs/runtime-logs.md#receiving-logs-in-another-terminal) section for an example of how to do this.
 
 ## Exporting to JSON
 The mission can be exported to a JSON file using the [`export_to_json`][blueye.sdk.mission.export_to_json] method. This allows you to save the mission for later use or share it with others. It is also possible to load the json file in the Blueye App.

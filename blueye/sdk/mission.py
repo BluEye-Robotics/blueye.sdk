@@ -691,12 +691,21 @@ class Mission:
     def run(self):
         """Run the loaded mission, or resume a paused or aborted one.
 
-        The drone starts a mission from `MISSION_STATE_READY`. From `MISSION_STATE_PAUSED` and
-        `MISSION_STATE_ABORTED` it resumes the mission with the instruction that was
-        interrupted, and it tries again from `MISSION_STATE_FAILED_TO_START_MISSION`. A mission
-        that has completed cannot be run again: the drone reports
-        `MISSION_STATE_FAILED_TO_START_MISSION`, as it does when no mission is loaded. Send the
-        mission again instead.
+        What the drone does depends on the mission state:
+
+        - `MISSION_STATE_READY`: it starts the mission.
+        - `MISSION_STATE_PAUSED` and `MISSION_STATE_ABORTED`: it resumes the mission with the
+          instruction that was interrupted. Time spent paused counts towards a wait
+          instruction.
+        - `MISSION_STATE_RUNNING`: nothing.
+        - `MISSION_STATE_FAILED_TO_START_MISSION`: it tries to start again.
+        - `MISSION_STATE_COMPLETED` and `MISSION_STATE_INACTIVE`: it reports
+          `MISSION_STATE_FAILED_TO_START_MISSION`. A completed mission cannot be run again,
+          send it again instead.
+
+        A mission with a waypoint or a go to home instruction only starts or resumes while
+        the drone has a valid position. Without one the state becomes
+        `MISSION_STATE_FAILED_TO_START_MISSION`.
 
         The method only sends the request. Read the outcome from
         [`get_status`][blueye.sdk.mission.Mission.get_status], or use
@@ -707,10 +716,13 @@ class Mission:
     def pause(self):
         """Pause the running mission.
 
-        The drone switches the mission autopilot off and station keeping on, which holds the
-        position when the drone has a valid one, and reports `MISSION_STATE_PAUSED`. It does
-        not switch auto depth on. [`run`][blueye.sdk.mission.Mission.run] resumes the mission with
-        the instruction that was interrupted.
+        The drone switches the mission autopilot off and station keeping on, and reports
+        `MISSION_STATE_PAUSED`. Station keeping holds the position when the drone has a valid
+        one from a DVL or the Blueye GNSS. The pause does not switch auto depth on, so nothing
+        holds the depth after a pause in the middle of a descent or an ascent. Call
+        `drone.motion.enable_auto_depth(True)` to hold it.
+        [`run`][blueye.sdk.mission.Mission.run] resumes the mission with the instruction
+        that was interrupted.
 
         The drone does not check that a mission is running: it reports
         `MISSION_STATE_PAUSED` after this request in any state, also with no mission loaded.
@@ -718,7 +730,12 @@ class Mission:
         self._parent_drone._ctrl_client.pause_mission()
 
     def clear(self):
-        """Clear the currently loaded mission."""
+        """Clear the loaded mission, in any state.
+
+        The state becomes `MISSION_STATE_INACTIVE`. The drone switches the mission autopilot
+        off and no auto mode on in its place. A video recording that the mission started
+        keeps running.
+        """
         self._parent_drone._ctrl_client.clear_mission()
 
     def _get_state(self) -> Optional[bp.MissionState]:
