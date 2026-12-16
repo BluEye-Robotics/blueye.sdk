@@ -4,7 +4,7 @@ The `Drone` class maintains a list of peripherals that are attached to the drone
 
 To list the peripherals that are currently attached to the drone, you can check the [`peripherals`][blueye.sdk.drone.Drone.peripherals] attribute of the `Drone` class. This attribute is a list of [`Peripheral`][blueye.sdk.guestport.Peripheral] objects.
 
-The SDK also has an attribute for each supported kind of peripheral (`external_camera`, `external_light`, `gripper`, `laser`, `servo` and `skid_servo`) to simplify access. If the drone carries two devices of the same kind, the attribute refers to the last one discovered; the full set is always in `peripherals`.
+The SDK also has an attribute for each supported kind of peripheral (`external_camera`, `external_light`, `gripper`, `laser`, `servo`, `skid_servo` and `dvl`) to simplify access. If the drone carries two devices of the same kind, the attribute refers to the last one discovered; the full set is always in `peripherals`.
 
 ## Discovery
 Peripherals are discovered once per connection, from the first `DroneInfoTel` telemetry message in which the drone lists its guest ports and the devices on them. Until then, `peripherals` and `get_guest_ports()` return `None` and every peripheral attribute is `None`; a drone that has reported but has no guest ports gives empty lists. Devices plugged in or removed later in the session are not picked up until the next `connect()`. Disconnecting clears the lists and the attributes.
@@ -37,7 +37,7 @@ for port in drone.get_guest_ports():
 
 ## Navigation sensors
 
-The drone has no class for its navigation sensors yet; they appear in `peripherals` as plain [`Peripheral`][blueye.sdk.guestport.Peripheral] objects. What they provide decides which auto modes and mission instructions the drone will run:
+A DVL has its own class, see [DVL](#dvl) below. The other navigation sensors appear in `peripherals` as plain [`Peripheral`][blueye.sdk.guestport.Peripheral] objects. What they provide decides which auto modes and mission instructions the drone will run:
 
 | Device | Provides |
 | --- | --- |
@@ -171,6 +171,40 @@ drone.skid_servo.get_angle()
 drone.skid_servo.get_set_point()
 ```
 
+## DVL
+If the drone has a Doppler velocity log attached, the `Drone` class will have a `dvl` attribute that is a [`Dvl`][blueye.sdk.guestport.Dvl] object. The drone uses the DVL for its [position estimate](positioning.md) and its altitude. The `dvl` attribute gives the measurement itself.
+
+```python
+import time
+
+import blueye.protocol as bp
+
+# The drone publishes the DVL measurement every five seconds. Ask for 5 Hz.
+drone.dvl.set_velocity_rate(5)
+time.sleep(1)
+
+measurement = drone.dvl.get_velocity()
+if measurement is not None:
+    velocity = measurement.velocity
+    print(f"Forwards {velocity.x:.2f} m/s, to the left {velocity.y:.2f} m/s")
+    print(f"Figure of merit {measurement.fom:.3f} m/s")
+    for beam in measurement.transducers:
+        print(f"Beam {beam.id}: {beam.distance:.1f} m, valid: {beam.beam_valid}")
+
+if drone.dvl.is_water_tracking():
+    print("No bottom lock, the velocity is relative to the water")
+```
+
+The rate is shared with every other client and stays until the drone reboots, see [`set_velocity_rate`][blueye.sdk.guestport.Dvl.set_velocity_rate].
+
+[`set_heading_mode`][blueye.sdk.guestport.Dvl.set_heading_mode] chooses whether the drone dead reckons on the magnetic compass or on a gyro, and [`calibrate_gyro`][blueye.sdk.guestport.Dvl.calibrate_gyro] calibrates the gyro of a Water Linked DVL. Both are described under [Heading mode](positioning.md#heading-mode).
+
+```python
+drone.dvl.set_heading_mode(bp.HeadingMode.HEADING_MODE_GYRO_ONLY)
+```
+
+The drone has no setting for a DVL's range or ping rate.
+
 ## Supported devices
 | Device                                                                 | SDK class                                                 | Attribute         |
 |------------------------------------------------------------------------|-----------------------------------------------------------|-------------------|
@@ -180,5 +214,6 @@ drone.skid_servo.get_set_point()
 | Blueye scaling laser, Laser Tools Sea Beam, Spot X laser scalers       | [`Laser`][blueye.sdk.guestport.Laser]                     | `laser`           |
 | Blueye generic servo                                                   | [`GenericServo`][blueye.sdk.guestport.GenericServo]       | `servo`           |
 | Blueye multibeam servo (V1 and V2), Blueye multibeam head servo        | [`SkidServo`][blueye.sdk.guestport.SkidServo]             | `skid_servo`      |
+| Water Linked DVL A50, A50-600 and A100, Nortek Nucleus 1000, Cerulean Tracker 650 | [`Dvl`][blueye.sdk.guestport.Dvl]                 | `dvl`             |
 
-Every other device the drone discovers (sonars, DVLs, GNSS, sensors, USB storage) is listed in `peripherals` as a plain [`Peripheral`][blueye.sdk.guestport.Peripheral] with its name, port and device ID, and its data is read from the matching telemetry messages through `drone.telemetry.get()`.
+Every other device the drone discovers (sonars, GNSS, sensors, USB storage) is listed in `peripherals` as a plain [`Peripheral`][blueye.sdk.guestport.Peripheral] with its name, port and device ID, and its data is read from the matching telemetry messages through `drone.telemetry.get()`.
