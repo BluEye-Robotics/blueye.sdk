@@ -176,7 +176,13 @@ class Tilt:
 
 
 class Overlay:
-    """Control the overlay on videos and pictures."""
+    """Control the overlay on videos and pictures.
+
+    The drone does not publish the overlay settings as telemetry, so every getter here asks the
+    drone and every setter sends the settings to it. Each call waits for the drone's answer, up
+    to [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds, and can raise. See
+    [Errors and timeouts](../../../errors-and-timeouts.md).
+    """
 
     def __init__(self, parent_drone: Drone):
         """Initialize the Overlay class.
@@ -196,6 +202,12 @@ class Overlay:
 
         Returns:
             The current state of the temperature overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.temperature_enabled
@@ -205,6 +217,12 @@ class Overlay:
 
         Args:
             enable_temperature (bool): True to enable the temperature overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -218,6 +236,12 @@ class Overlay:
 
         Returns:
             The current state of the depth overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.depth_enabled
@@ -227,6 +251,12 @@ class Overlay:
 
         Args:
             enable_depth (bool): True to enable the depth overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -240,6 +270,12 @@ class Overlay:
 
         Returns:
             The current state of the heading overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.heading_enabled
@@ -249,6 +285,12 @@ class Overlay:
 
         Args:
             enable_heading (bool): True to enable the heading overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -262,6 +304,12 @@ class Overlay:
 
         Returns:
             The current state of the tilt overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.tilt_enabled
@@ -271,6 +319,12 @@ class Overlay:
 
         Args:
             enable_tilt (bool): True to enable the tilt overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -284,6 +338,12 @@ class Overlay:
 
         Returns:
             The current state of the date overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -294,6 +354,12 @@ class Overlay:
 
         Args:
             enable_date (bool): True to enable the date overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -307,6 +373,12 @@ class Overlay:
 
         Returns:
             The current logo type.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.logo_type
@@ -319,6 +391,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the logo type is not an instance of blueye.protocol.LogoType.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(logo_type, blueye.protocol.LogoType):
             warnings.warn("Invalid logo type, ignoring", RuntimeWarning)
@@ -335,6 +413,12 @@ class Overlay:
 
         Returns:
             The current depth unit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.depth_unit
@@ -347,6 +431,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the unit is not an instance of blueye.protocol.DepthUnit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(unit, blueye.protocol.DepthUnit):
             warnings.warn("Invalid depth unit, ignoring", RuntimeWarning)
@@ -363,6 +453,12 @@ class Overlay:
 
         Returns:
             The current temperature unit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.temperature_unit
@@ -375,6 +471,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the unit is not an instance of blueye.protocol.TemperatureUnit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(unit, blueye.protocol.TemperatureUnit):
             warnings.warn("Invalid temperature unit, ignoring", RuntimeWarning)
@@ -391,6 +493,12 @@ class Overlay:
 
         Returns:
             The current state of the CP probe overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.cp_probe_enabled
@@ -400,6 +508,12 @@ class Overlay:
 
         Args:
             enable_cp_probe (bool): True to enable the CP probe overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -413,6 +527,12 @@ class Overlay:
 
         Returns:
             The current state of the distance overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.distance_enabled
@@ -422,6 +542,12 @@ class Overlay:
 
         Args:
             enable_distance (bool): True to enable the distance overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -435,6 +561,12 @@ class Overlay:
 
         Returns:
             The current state of the altitude overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.altitude_enabled
@@ -444,6 +576,12 @@ class Overlay:
 
         Args:
             enable_altitude (bool): True to enable the altitude overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -457,6 +595,12 @@ class Overlay:
 
         Returns:
             The current state of the thickness overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.thickness_enabled
@@ -466,6 +610,12 @@ class Overlay:
 
         Args:
             enable_thickness (bool): True to enable the thickness overlay, False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -479,6 +629,12 @@ class Overlay:
 
         Returns:
             The current thickness unit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.thickness_unit
@@ -491,6 +647,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the unit is not an instance of blueye.protocol.ThicknessUnit.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(unit, blueye.protocol.ThicknessUnit):
             warnings.warn("Invalid thickness unit, ignoring", RuntimeWarning)
@@ -507,6 +669,12 @@ class Overlay:
 
         Returns:
             The current state of the drone location overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.drone_location_enabled
@@ -517,6 +685,12 @@ class Overlay:
         Args:
             enable_drone_location (bool): True to enable the drone location overlay,
                                           False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -532,6 +706,12 @@ class Overlay:
 
         Returns:
             The current shading intensity.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.shading
@@ -545,6 +725,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the shading intensity is not a float between 0.0 and 1.0.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if intensity < 0.0 or intensity > 1.0:
             warnings.warn("Invalid shading intensity, ignoring", RuntimeWarning)
@@ -561,6 +747,12 @@ class Overlay:
 
         Returns:
             The current state of the gamma-ray measurement overlay.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.medusa_enabled
@@ -571,6 +763,12 @@ class Overlay:
         Args:
             enable_gamma_ray_measurement (bool): True to enable the gamma-ray measurement overlay,
                                                  False to disable it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -586,6 +784,12 @@ class Overlay:
 
         Returns:
             The current timezone offset.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.timezone_offset
@@ -597,6 +801,12 @@ class Overlay:
 
         Args:
             offset (int): The timezone offset to set.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._overlay_parametres is None:
             self._update_overlay_parameters()
@@ -610,6 +820,12 @@ class Overlay:
 
         Returns:
             The current margin width.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.margin_width
@@ -624,6 +840,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the margin width is not a positive integer.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if width < 0:
             warnings.warn("Invalid margin width, ignoring", RuntimeWarning)
@@ -640,6 +862,12 @@ class Overlay:
 
         Returns:
             The current margin height.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.margin_height
@@ -654,6 +882,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the margin height is not a positive integer.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if height < 0:
             warnings.warn("Invalid margin height, ignoring", RuntimeWarning)
@@ -670,6 +904,12 @@ class Overlay:
 
         Returns:
             The current font size.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.font_size
@@ -684,6 +924,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the font size is not an instance of blueye.protocol.FontSize.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(size, blueye.protocol.FontSize):
             warnings.warn("Invalid font size, ignoring", RuntimeWarning)
@@ -700,6 +946,12 @@ class Overlay:
 
         Returns:
             The current title.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.title
@@ -717,6 +969,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the title is too long or contains non-ASCII characters.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         new_title = input_title
         if len(input_title) > 63:
@@ -739,6 +997,12 @@ class Overlay:
 
         Returns:
             The current subtitle.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.subtitle
@@ -757,6 +1021,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the subtitle is too long or contains non-ASCII characters.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         new_subtitle = input_subtitle
         if len(input_subtitle) > 63:
@@ -779,6 +1049,12 @@ class Overlay:
 
         Returns:
             The current date format.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_overlay_parameters()
         return self._overlay_parametres.date_format
@@ -797,6 +1073,12 @@ class Overlay:
 
         Warns:
             RuntimeWarning: If the date format is too long or contains non-ASCII characters.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         format_str = input_format_str
         if len(format_str) > 63:
@@ -879,7 +1161,15 @@ class Overlay:
 
 
 class Camera:
-    """Handles the camera functionality for the Blueye drone."""
+    """Handles the camera functionality for the Blueye drone.
+
+    The getters and setters of the camera parameters, such as the bitrate, the exposure and the
+    resolution, each ask the drone and wait for its answer, up to
+    [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds, and can raise. The
+    recording state, the filters and pan, tilt and zoom are read from telemetry instead. Their
+    getters return at once when the drone has published the message, and ask the drone for it
+    when it has not. See [Errors and timeouts](../../../errors-and-timeouts.md).
+    """
 
     class _ParamsBatch:
         """Context manager for batching camera parameter changes.
@@ -1062,6 +1352,10 @@ class Camera:
         Raises:
             ValueError: If a value is not valid for the parameter being set.
             RuntimeError: If a parameter requires a newer Blunux version than the drone runs.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within the
+                timeout, when the block starts or when it ends.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
 
         Usage::
 
@@ -1129,6 +1423,12 @@ class Camera:
 
         Returns:
             The H264 video stream bitrate.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.h264_bitrate
@@ -1139,6 +1439,12 @@ class Camera:
         Args:
             bitrate (int): Set the video stream bitrate in bits, valid values are in range
                            (1 000 000 .. 16 000 000).
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1152,6 +1458,12 @@ class Camera:
 
         Returns:
             The still picture stream bitrate.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.mjpg_bitrate
@@ -1162,6 +1474,12 @@ class Camera:
         Args:
             bitrate (int): Set the still picture stream bitrate in bits, valid values are in range
                            (1 000 000 .. 300 000 000). Default value is 100 000 000.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1177,6 +1495,12 @@ class Camera:
 
         Returns:
             The camera exposure.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.exposure
@@ -1191,6 +1515,12 @@ class Camera:
         Args:
             exposure (int): Shutter time in units of 1/10000 s (100 µs), so 100 = 10 ms. Valid
                 values are in the range (1..5000) or -1 for auto exposure.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1204,6 +1534,12 @@ class Camera:
 
         Returns:
             The camera white balance.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.white_balance
@@ -1215,6 +1551,12 @@ class Camera:
             white_balance (int): Colour temperature in kelvin. Valid values are in the range
                 (2800..9300) on Pioneer/Pro/X1/X3 and (2300..15000) on the X3 Ultra and X7, or
                 -1 for auto white balance.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1231,6 +1573,12 @@ class Camera:
 
         Returns:
             The camera hue.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.hue
@@ -1243,6 +1591,12 @@ class Camera:
 
         Args:
             hue (int): Set the camera hue. Valid values are in the range (-40..40).
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1259,6 +1613,12 @@ class Camera:
 
         Returns:
             The camera ISO gain (0..1), or -1 when the drone controls it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.gain
@@ -1273,6 +1633,12 @@ class Camera:
 
         Args:
             gain (float): Set the ISO gain (0..1), or -1 to let the drone control it.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if self._camera_parameters is None:
             self._update_camera_parameters()
@@ -1286,6 +1652,12 @@ class Camera:
 
         Returns:
             The camera brightness.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.brightness
@@ -1300,6 +1672,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1314,6 +1690,12 @@ class Camera:
 
         Returns:
             The camera contrast.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.contrast
@@ -1328,6 +1710,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1342,6 +1728,12 @@ class Camera:
 
         Returns:
             The camera saturation.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.saturation
@@ -1356,6 +1748,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1370,6 +1766,12 @@ class Camera:
 
         Returns:
             The camera gamma.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.gamma
@@ -1384,6 +1786,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1398,6 +1804,12 @@ class Camera:
 
         Returns:
             The camera sharpness.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.sharpness
@@ -1412,6 +1824,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1426,6 +1842,12 @@ class Camera:
 
         Returns:
             The camera backlight compensation.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.backlight_compensation
@@ -1440,6 +1862,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1454,6 +1880,12 @@ class Camera:
 
         Returns:
             The camera noise reduction.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.denoise
@@ -1468,6 +1900,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1482,6 +1918,12 @@ class Camera:
 
         Returns:
             The current state of the eHDR mode.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.ehdr_enabled
@@ -1496,6 +1938,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1510,6 +1956,12 @@ class Camera:
 
         Returns:
             The minimum number of eHDR frames.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.ehdr_exposure_min_number
@@ -1524,6 +1976,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1538,6 +1994,12 @@ class Camera:
 
         Returns:
             The maximum number of eHDR frames.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.ehdr_exposure_max_number
@@ -1553,6 +2015,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1572,6 +2038,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the drone reports a resolution the SDK does not recognize.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
 
         Returns:
             The camera resolution.
@@ -1607,6 +2077,10 @@ class Camera:
 
         Raises:
             ValueError: If the resolution is not one of the valid values.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         warnings.warn(
             "`Camera.set_resolution` is deprecated and is ignored by drones running Blunux 4.4 or "
@@ -1646,6 +2120,12 @@ class Camera:
 
         Returns:
             The camera stream resolution
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
 
@@ -1667,6 +2147,10 @@ class Camera:
 
         Raises:
             ValueError: If the resolution is not a valid `blueye.protocol.Resolution` type
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(resolution, blueye.protocol.Resolution):
             raise ValueError(f"{resolution} is not a valid resolution type")
@@ -1687,6 +2171,12 @@ class Camera:
 
         Returns:
             The camera recording resolution.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
 
@@ -1708,6 +2198,10 @@ class Camera:
 
         Raises:
             ValueError: If the resolution is not a valid `blueye.protocol.Resolution` type
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(resolution, blueye.protocol.Resolution):
             raise ValueError(f"{resolution} is not a valid resolution type")
@@ -1727,6 +2221,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the drone reports a frame rate the SDK does not recognize.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
 
         Returns:
             The camera frame rate.
@@ -1753,6 +2251,10 @@ class Camera:
 
         Raises:
             ValueError: If the frame rate is not 25, 30 or 60.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if framerate not in _FPS_TO_FRAMERATE:
             raise ValueError(f"{framerate} is not a valid framerate. Valid values are 25, 30 or 60")
@@ -1768,6 +2270,12 @@ class Camera:
 
         Returns:
             The current recording codec setting.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.recording_codec
@@ -1783,6 +2291,10 @@ class Camera:
         Raises:
             ValueError: If the codec is not a valid `blueye.protocol.RecordingCodec` type.
             RuntimeError: If the connected drone is running Blunux older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if not isinstance(codec, blueye.protocol.RecordingCodec):
@@ -1802,6 +2314,12 @@ class Camera:
 
         Returns:
             The current recording bitrate in bits per second (0 if automatic).
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.recording_bitrate
@@ -1817,6 +2335,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running Blunux older than 5.0.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.0.0")
         if self._camera_parameters is None:
@@ -1831,6 +2353,12 @@ class Camera:
 
         Returns:
             The current streaming protocol.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.streaming_protocol
@@ -1843,6 +2371,10 @@ class Camera:
 
         Raises:
             ValueError: If the protocol is not a valid `blueye.protocol.StreamingProtocol` type.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         if not isinstance(protocol, blueye.protocol.StreamingProtocol):
             raise ValueError(f"{protocol} is not a valid StreamingProtocol type")
@@ -1858,6 +2390,12 @@ class Camera:
 
         Returns:
             The MTU size in bytes (0 if the drone default is used).
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._update_camera_parameters()
         return self._camera_parameters.mtu_size
@@ -1871,6 +2409,10 @@ class Camera:
 
         Raises:
             RuntimeError: If the connected drone is running a Blunux version older than 5.1.0.
+            ConnectionError: If the drone is not connected.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer within
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] seconds.
+            blueye.sdk.connection.RequestFailed: If the drone could not handle the request.
         """
         self._parent_drone._verify_required_blunux_version("5.1.0")
         if self._camera_parameters is None:
