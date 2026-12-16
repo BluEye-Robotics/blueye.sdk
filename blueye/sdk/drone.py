@@ -19,11 +19,13 @@ from .camera import Camera
 from .connection import (
     CtrlClient,
     ReqRepClient,
+    RequestError,
     TelemetryClient,
     WatchdogPublisher,
     message_type_name,
 )
 from .constants import (
+    DEFAULT_REQUEST_TIMEOUT,
     EVENT_DRIVEN_TELEMETRY,
     IMU_ERROR_FLAGS,
     JETSON_MODELS,
@@ -277,13 +279,22 @@ class Telemetry:
                 If True, the message will be deserialized before being returned. If False, the raw
                 bytes will be returned.
 
+        A message that has not arrived since connecting is requested from the drone, which
+        answers with the last one it published. That request waits up to the drone's
+        [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] for the answer.
+
         Returns:
-            The latest message of the specified type, or None if no message has been received yet.
+            The latest message of the specified type, or None if no message has been received
+            yet. Also None when the message had to be requested and the drone did not answer in
+            time.
         """
         try:
             msg = self._parent_drone._telemetry_watcher.get(msg_type)
         except KeyError:
-            msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
+            try:
+                msg = self._parent_drone._req_rep_client.get_telemetry_msg(msg_type).payload.value
+            except blueye.protocol.exceptions.ResponseTimeout:
+                return None
             if msg == b"":
                 return None
         if deserialize:
@@ -328,6 +339,7 @@ class Drone:
         timeout=10,
         disconnect_other_clients=False,
         connect_as_observer=False,
+        request_timeout: float = DEFAULT_REQUEST_TIMEOUT,
         **connect_args: Dict[str, Any],
     ):
         """Initialize the Drone class.
@@ -343,11 +355,25 @@ class Drone:
                 Whether to disconnect other clients.
             connect_as_observer (bool, optional):
                 Whether to connect as an observer.
+            request_timeout (float, optional):
+                Seconds to wait for the drone to answer a request, see
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout].
             **connect_args:
                 Additional keyword arguments to pass to the [`connect`][blueye.sdk.drone.Drone.connect]
                 method.
         """
         self._ip = ip
+        self.request_timeout: float = request_timeout
+        """Seconds to wait for the drone to answer a request, 2 unless set otherwise.
+
+        Camera parameters, the overlay, missions, telemetry rates and the connection itself are
+        requests the drone answers. This is the timeout of every request that is not given its
+        own, and it can be changed while connected. When it runs out the call raises
+        `blueye.protocol.exceptions.ResponseTimeout`.
+
+        The drone answers one request at a time across all of its clients, and some answers wait
+        up to 5 seconds on another service in the drone, so a short timeout fails on a busy
+        drone."""
         self.camera = Camera(self, is_guestport_camera=False)
         """The main camera: recording, pictures and camera parameters.
 
@@ -764,7 +790,7 @@ class Drone:
             connect_resp = self._req_rep_client.connect_client(
                 client_info=client_info, is_observer=connect_as_observer
             )
-        except blueye.protocol.exceptions.ResponseTimeout as e:
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError) as e:
             raise ConnectionError("Could not establish connection with drone") from e
         logger.info(f"Connection successful, client id: {connect_resp.client_id}")
         logger.info(f"Client id in control: {connect_resp.client_id_in_control}")
@@ -871,22 +897,25 @@ class Drone:
         if isinstance(self._req_rep_client, _NoConnectionClient):
             # Never connected, already disconnected, or connect() failed and stopped the threads
             return
-        if self.connected:
-            # No motion input from other threads or callbacks after this, so that the zero is
-            # the last input the drone gets from this client
-            in_control = self._has_control_now()
-            self.motion._stop_input(zero=in_control)
-            if in_control and not self._ctrl_client.flush(timeout):
-                logger.warning("The zero thruster setpoint did not go out before disconnecting")
-        self.connected = False
-        _connected_drones.discard(self)
         try:
-            self._req_rep_client.disconnect_client(self.client_id)
-        except blueye.protocol.exceptions.ResponseTimeout:
-            # If there's no response the connection is likely already closed, so we can just
-            # continue to stop threads and disconnect
-            pass
-        self._stop_clients()
+            if self.connected:
+                # No motion input from other threads or callbacks after this, so that the zero
+                # is the last input the drone gets from this client
+                in_control = self._has_control_now()
+                self.motion._stop_input(zero=in_control)
+                if in_control and not self._ctrl_client.flush(timeout):
+                    logger.warning("The zero thruster setpoint did not go out before disconnecting")
+            self.connected = False
+            _connected_drones.discard(self)
+            try:
+                self._req_rep_client.disconnect_client(self.client_id)
+            except (blueye.protocol.exceptions.ResponseTimeout, RequestError):
+                # Without an answer the connection is likely closed already, and a drone that
+                # could not handle the request drops the client when its watchdog messages stop
+                pass
+        finally:
+            # Whatever went wrong above, the watchdog thread must not outlive the connection
+            self._stop_clients()
 
     def _has_control_now(self) -> bool:
         """Whether this client should zero the thrusters before leaving.
@@ -910,7 +939,7 @@ class Drone:
             payload = self._req_rep_client.get_telemetry_msg(
                 blueye.protocol.ConnectedClientsTel
             ).payload.value
-        except blueye.protocol.exceptions.ResponseTimeout:
+        except (blueye.protocol.exceptions.ResponseTimeout, RequestError):
             return self.in_control
         if payload == b"":
             return self.in_control
@@ -1249,11 +1278,12 @@ class Drone:
 
     active_video_streams = deprecated_property("get_active_video_streams")
 
-    def ping(self, timeout: float = 1.0):
+    def ping(self, timeout: Optional[float] = None):
         """Ping the drone.
 
         Args:
-            timeout (float, optional): The timeout for the ping request.
+            timeout (float, optional): Seconds to wait for the answer. Left out,
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] is used.
 
         Raises:
             blueye.protocol.exceptions.ResponseTimeout:

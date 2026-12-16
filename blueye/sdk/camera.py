@@ -902,7 +902,7 @@ class Camera:
             # All three fields are sent in one set_camera_parameters call here.
         """
 
-        def __init__(self, camera: Camera, timeout: float = 0.5):
+        def __init__(self, camera: Camera, timeout: Optional[float] = None):
             self._camera = camera
             self._timeout = timeout
             self._camera._update_camera_parameters(timeout=timeout)
@@ -1038,12 +1038,12 @@ class Camera:
         else:
             return None
 
-    def _update_camera_parameters(self, timeout: float = 0.5):
+    def _update_camera_parameters(self, timeout: Optional[float] = None):
         self._camera_parameters = self._parent_drone._req_rep_client.get_camera_parameters(
             camera=self._camera_type, timeout=timeout
         )
 
-    def configure(self, timeout: float = 0.5) -> _ParamsBatch:
+    def configure(self, timeout: Optional[float] = None) -> _ParamsBatch:
         """Return a context manager for batching camera parameter changes.
 
         All attribute assignments on the returned object are accumulated and sent as a single
@@ -1054,8 +1054,10 @@ class Camera:
         field names and enums are accepted as well.
 
         Args:
-            timeout (float, optional): Timeout in seconds for the request. Increase when changing
-                parameters that trigger pipeline restarts (e.g. codec, resolution).
+            timeout (float, optional): Timeout in seconds for each of the two requests, reading
+                the parameters and sending them. Left out, the drone's
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] is used. Increase it
+                when changing parameters that trigger pipeline restarts (e.g. codec, resolution).
 
         Raises:
             ValueError: If a value is not valid for the parameter being set.

@@ -12,6 +12,12 @@ Features that need a newer version than this are listed in the Blunux versions p
 documentation.
 """
 
+DEFAULT_REQUEST_TIMEOUT = 2.0
+"""Seconds the SDK waits for the drone to answer a request, unless told otherwise.
+
+See [`Drone.request_timeout`][blueye.sdk.drone.Drone.request_timeout].
+"""
+
 JETSON_MODELS = frozenset({bp.Model.MODEL_X3_ULTRA, bp.Model.MODEL_X7})
 """Drone models built on the NVIDIA Jetson platform.
 
