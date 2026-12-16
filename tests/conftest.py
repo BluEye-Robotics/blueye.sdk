@@ -118,6 +118,8 @@ def mocked_telemetry_client(mocker):
     `drone._telemetry_watcher._state[SomeTel]`.
     """
     patched = mocker.patch("blueye.sdk.drone.TelemetryClient", autospec=True)
+    # The connection monitor reads the age of the telemetry, which a mocked client does not have
+    mocker.patch("blueye.sdk.drone._ConnectionMonitor", autospec=True)
     instance = patched.return_value
     instance._state = {}
     # Read the attribute on every call rather than closing over the dict, because the real

@@ -33,3 +33,40 @@ def test_the_first_pet_waits_a_second(watchdog):
     watchdog._exit_flag.set()
     watchdog.run()
     watchdog._socket.send_multipart.assert_not_called()
+
+
+def test_no_pet_while_paused(watchdog):
+    watchdog._parent_drone.client_id = 3
+    watchdog.pause()
+    watchdog.pet_watchdog(duration=1)
+    watchdog._socket.send_multipart.assert_not_called()
+    watchdog.resume()
+    watchdog.pet_watchdog(duration=2)
+    watchdog._socket.send_multipart.assert_called_once()
+
+
+def test_pause_waits_for_a_pet_that_is_being_sent(watchdog):
+    import threading
+
+    watchdog._parent_drone.client_id = 3
+    sending = threading.Event()
+    finish = threading.Event()
+
+    def slow_send(frames):
+        sending.set()
+        finish.wait(2)
+
+    watchdog._socket.send_multipart.side_effect = slow_send
+    pet = threading.Thread(target=watchdog.pet_watchdog, args=(1,))
+    pet.start()
+    assert sending.wait(2)
+    pause = threading.Thread(target=watchdog.pause)
+    pause.start()
+    pause.join(0.2)
+    assert pause.is_alive()  # Still waiting for the send
+    finish.set()
+    pause.join(2)
+    pet.join(2)
+    assert not pause.is_alive()
+    watchdog.pet_watchdog(duration=2)
+    watchdog._socket.send_multipart.assert_called_once()

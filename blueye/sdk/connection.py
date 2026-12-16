@@ -32,6 +32,10 @@ class WatchdogPublisher(threading.Thread):
         self._socket = self._zmq_context.socket(zmq.PUB)
         self._socket.connect(f"tcp://{self._parent_drone._ip}:5557")
         self._exit_flag = threading.Event()
+        self._paused = False
+        # Held while a watchdog message is built and sent, so that pause() returns with none
+        # on its way
+        self._send_lock = threading.Lock()
 
     def run(self):
         """Run the watchdog publisher thread.
@@ -52,22 +56,38 @@ class WatchdogPublisher(threading.Thread):
 
         Nothing is sent before the drone has handed out a client id. A pet with client id 0
         counts as the client in control whenever nobody is, so an unregistered client must stay
-        quiet.
+        quiet. Nothing is sent while paused either.
 
         Args:
             duration (int): The duration of the connection.
         """
-        if self._parent_drone.client_id is None:
-            return
-        msg = blueye.protocol.WatchdogCtrl(
-            connection_duration={"value": duration}, client_id=self._parent_drone.client_id
-        )
-        self._socket.send_multipart(
-            [
-                bytes(msg._pb.DESCRIPTOR.full_name, "utf-8"),
-                blueye.protocol.WatchdogCtrl.serialize(msg),
-            ]
-        )
+        with self._send_lock:
+            if self._parent_drone.client_id is None or self._paused:
+                return
+            msg = blueye.protocol.WatchdogCtrl(
+                connection_duration={"value": duration}, client_id=self._parent_drone.client_id
+            )
+            self._socket.send_multipart(
+                [
+                    bytes(msg._pb.DESCRIPTOR.full_name, "utf-8"),
+                    blueye.protocol.WatchdogCtrl.serialize(msg),
+                ]
+            )
+
+    def pause(self):
+        """Send no watchdog messages until `resume`.
+
+        For a client that registers again: a watchdog message from the client in control arms
+        the thrusters, so none goes out with the new client id before the zero setpoint has.
+        A message that is being sent has gone out when this returns.
+        """
+        with self._send_lock:
+            self._paused = True
+
+    def resume(self):
+        """Send watchdog messages again after `pause`."""
+        with self._send_lock:
+            self._paused = False
 
     def stop(self):
         """Stop the watchdog thread started by run()."""
@@ -116,6 +136,11 @@ class TelemetryClient(threading.Thread):
         """`_state` is dictionary of the latest received messages, where the key is the protobuf
         message class, eg. blueye.protocol.DepthTel and the value is the serialized protobuf
         message"""
+        # When each message type last arrived, on the monotonic clock
+        self._received_at: Dict[proto.message.Message, float] = {}
+        # When anything last arrived. Starts at creation, so a drone that never sends anything
+        # counts as silent from then on.
+        self._last_received = time.monotonic()
 
     def _handle_message(self, msg: Tuple[bytes, bytes]):
         """Handle an incoming telemetry message.
@@ -123,6 +148,9 @@ class TelemetryClient(threading.Thread):
         Args:
             msg (Tuple[bytes, bytes]): The message type and payload.
         """
+        received_at = time.monotonic()
+        # A message of a type this SDK does not know still shows that the link is up
+        self._last_received = received_at
         msg_type_name = msg[0].decode("utf-8").replace("blueye.protocol.", "")
         try:
             msg_type = blueye.protocol.__getattribute__(msg_type_name)
@@ -134,6 +162,7 @@ class TelemetryClient(threading.Thread):
         msg_payload = msg[1]
         with self._state_lock:
             self._state[msg_type] = msg_payload
+            self._received_at[msg_type] = received_at
         # Iterate over a snapshot so a callback can add or remove callbacks (including itself)
         # without skipping the next entry in the list.
         with self._callbacks_lock:
@@ -213,6 +242,28 @@ class TelemetryClient(threading.Thread):
         """
         with self._state_lock:
             return self._state[key]
+
+    def get_age(self, key: proto.message.Message) -> Optional[float]:
+        """Seconds since a message of a specific type last arrived.
+
+        Args:
+            key (proto.message.Message): The message type.
+
+        Returns:
+            The age of the stored message in seconds, or None if none has arrived.
+        """
+        with self._state_lock:
+            received_at = self._received_at.get(key)
+        if received_at is None:
+            return None
+        return time.monotonic() - received_at
+
+    def seconds_since_last_message(self) -> float:
+        """Seconds since a telemetry message of any type last arrived.
+
+        Counted from when the client was created until the first message has arrived.
+        """
+        return time.monotonic() - self._last_received
 
     def stop(self):
         """Stop the telemetry client thread."""
@@ -579,8 +630,56 @@ def message_type_name(msg: proto.message.MessageMeta | str) -> str:
     return full_name.replace("blueye.protocol.", "")
 
 
+class RequestError(Exception):
+    """The drone answered a request with something other than the reply the request expects."""
+
+
+class RequestFailed(RequestError):
+    """The drone answered a request with its empty error reply.
+
+    The drone sends `google.protobuf.Empty` in place of the reply when it does not know the
+    request type, which is what a request added in a newer Blunux version gets from an older
+    drone, when it cannot parse the request, and when handling the request failed on the drone.
+    """
+
+
+class UnexpectedResponse(RequestError):
+    """The drone answered a request with a reply of another type than the request expects."""
+
+
+class _PendingRequest(NamedTuple):
+    """A request waiting for the request thread, and where its outcome goes.
+
+    Attributes:
+        request (proto.message.Message): The request message.
+        response_type (proto.message.MessageMeta): The reply type the request expects.
+        deadline (float): The `time.monotonic()` time at which the caller stops waiting.
+        outcome (queue.Queue): Receives the reply, or the exception to raise in the caller.
+    """
+
+    request: proto.message.Message
+    response_type: proto.message.MessageMeta
+    deadline: float
+    outcome: queue.Queue
+
+
 class ReqRepClient(threading.Thread):
-    """A thread that handles request-reply messages to and from the drone."""
+    """A thread that handles request-reply messages to and from the drone.
+
+    The drone answers one request at a time, across all of its clients, and the thread sends
+    one request at a time and waits for its reply. A request made while another is in flight
+    waits its turn, and that wait counts against its timeout.
+
+    Every request method takes a `timeout` in seconds. Left out, the
+    [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] of the drone is used. When no
+    reply arrives in time the method raises `blueye.protocol.exceptions.ResponseTimeout` and
+    the thread replaces its socket, since a ZeroMQ request socket cannot send again before it
+    has received. The next request then goes out on a fresh socket, and a reply that arrives
+    late is dropped with the old one.
+    """
+
+    _PORT = 5556
+    _EMPTY_REPLY = "google.protobuf.Empty"
 
     def __init__(self, parent_drone: "blueye.sdk.Drone", context: zmq.Context = None):
         """Initialize the ReqRepClient.
@@ -592,10 +691,15 @@ class ReqRepClient(threading.Thread):
         super().__init__(daemon=True)
         self._zmq_context = context or zmq.Context().instance()
         self._parent_drone = parent_drone
-        self._socket = self._zmq_context.socket(zmq.REQ)
-        self._socket.connect(f"tcp://{self._parent_drone._ip}:5556")
+        self._socket = self._create_socket()
         self._requests_to_send = queue.Queue()
         self._exit_flag = threading.Event()
+
+    def _create_socket(self) -> zmq.Socket:
+        """Open a request socket to the drone."""
+        socket = self._zmq_context.socket(zmq.REQ)
+        socket.connect(f"tcp://{self._parent_drone._ip}:{self._PORT}")
+        return socket
 
     @staticmethod
     def _get_client_info() -> blueye.protocol.ClientInfo:
@@ -631,42 +735,94 @@ class ReqRepClient(threading.Thread):
         try:
             while not self._exit_flag.is_set():
                 try:
-                    msg, response_type, response_callback_queue = self._requests_to_send.get(
-                        timeout=0.1
-                    )
-                    self._socket.send_multipart(
-                        [
-                            bytes(msg._pb.DESCRIPTOR.full_name, "utf-8"),
-                            msg.__class__.serialize(msg),
-                        ]
-                    )
+                    pending = self._requests_to_send.get(timeout=0.1)
                 except queue.Empty:
-                    # No requests to send, so we can
                     continue
-                # TODO: Deal with timeout
-                if not self._wait_for_reply():
-                    break
-                resp = self._socket.recv_multipart()
-                resp_deserialized = response_type.deserialize(resp[1])
-                response_callback_queue.put(resp_deserialized)
+                if time.monotonic() >= pending.deadline:
+                    # The caller gave up while the request was queued behind a slow one. Sending
+                    # it now would change the drone after the caller was told it did not happen.
+                    continue
+                request = pending.request
+                self._socket.send_multipart(
+                    [
+                        bytes(request._pb.DESCRIPTOR.full_name, "utf-8"),
+                        request.__class__.serialize(request),
+                    ]
+                )
+                if not self._wait_for_reply(pending.deadline):
+                    # The socket cannot send again before it has received, and the reply may
+                    # never come, so the next request gets a new socket. Linger 0 drops the
+                    # request if it never left.
+                    self._socket.close(linger=0)
+                    self._socket = self._create_socket()
+                    continue
+                reply = self._socket.recv_multipart()
+                try:
+                    outcome = self._parse_reply(request, pending.response_type, reply)
+                except Exception as e:  # Raised in the caller, the thread carries on
+                    outcome = e
+                pending.outcome.put(outcome)
         finally:
             # A failed connect() leaves no reference to this client behind, so close the socket
             # here rather than leave its file descriptors to the garbage collector
             self._socket.close(linger=0)
 
-    def _wait_for_reply(self) -> bool:
+    def _wait_for_reply(self, deadline: float) -> bool:
         """Wait for the reply to the request just sent, in short steps so that stop() is seen.
 
         A drone that never answers would otherwise keep the thread, and its socket, alive for as
         long as the script runs, one more for every failed connect() in a retry loop.
 
+        Args:
+            deadline (float): The `time.monotonic()` time to stop waiting at.
+
         Returns:
-            bool: True when the reply has arrived, False when the thread was stopped first.
+            bool: True when the reply has arrived, False when the deadline passed or the thread
+                was stopped first.
         """
-        while not self._socket.poll(100):
-            if self._exit_flag.is_set():
+        while not self._exit_flag.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 return False
-        return True
+            if self._socket.poll(min(100, remaining * 1000)):
+                return True
+        return False
+
+    @classmethod
+    def _parse_reply(
+        cls,
+        request: proto.message.Message,
+        response_type: proto.message.MessageMeta,
+        reply: List[bytes],
+    ) -> proto.message.Message:
+        """Deserialize a reply after checking that it is of the type the request expects.
+
+        The drone names the type of every reply in the first frame. Without the check its empty
+        error reply would be read as a reply with every field at its default value.
+
+        Raises:
+            RequestFailed: If the drone answered with its empty error reply.
+            UnexpectedResponse: If the reply is of another type, or is not a type name and a
+                payload.
+        """
+        request_name = request._pb.DESCRIPTOR.full_name
+        expected_name = response_type.pb().DESCRIPTOR.full_name
+        if len(reply) != 2:
+            raise UnexpectedResponse(
+                f"The drone answered {request_name} with {len(reply)} message frames, "
+                "expected a type name and a payload"
+            )
+        reply_name = reply[0].decode("utf-8", errors="replace")
+        if reply_name == cls._EMPTY_REPLY:
+            raise RequestFailed(
+                f"The drone answered {request_name} with an empty error reply. Either this "
+                "Blunux version does not know the request, or the drone failed to handle it"
+            )
+        if reply_name != expected_name:
+            raise UnexpectedResponse(
+                f"The drone answered {request_name} with {reply_name}, expected {expected_name}"
+            )
+        return response_type.deserialize(reply[1])
 
     def stop(self):
         """Stop the request-reply client thread."""
@@ -676,35 +832,45 @@ class ReqRepClient(threading.Thread):
         self,
         request: proto.message.Message,
         expected_response: proto.message.Message,
-        timeout: float,
+        timeout: Optional[float] = None,
     ):
         """Send a request and get the response.
 
         Args:
             request (proto.message.Message): The request message.
             expected_response (proto.message.Message): The expected response message type.
-            timeout (float): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response, counted from this call.
+                Left out, the drone's `request_timeout` is used.
 
         Returns:
             proto.message.Message: The response message.
 
         Raises:
             blueye.protocol.exceptions.ResponseTimeout: If no response is received before the timeout.
+            RequestFailed: If the drone answers with its empty error reply.
+            UnexpectedResponse: If the drone answers with a reply of another type.
         """
-        response_queue = queue.Queue(maxsize=1)
-        self._requests_to_send.put((request, expected_response, response_queue))
+        if timeout is None:
+            timeout = self._parent_drone.request_timeout
+        outcome_queue = queue.Queue(maxsize=1)
+        self._requests_to_send.put(
+            _PendingRequest(request, expected_response, time.monotonic() + timeout, outcome_queue)
+        )
         try:
-            return response_queue.get(timeout=timeout)
+            outcome = outcome_queue.get(timeout=timeout)
         except queue.Empty:
             raise blueye.protocol.exceptions.ResponseTimeout(
                 "No response received from drone before timeout"
             )
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
-    def ping(self, timeout: float) -> blueye.protocol.PingRep:
+    def ping(self, timeout: Optional[float] = None) -> blueye.protocol.PingRep:
         """Send a ping request to the drone.
 
         Args:
-            timeout (float): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             blueye.protocol.PingRep: The ping response.
@@ -713,13 +879,13 @@ class ReqRepClient(threading.Thread):
         return self._send_request_get_response(request, blueye.protocol.PingRep, timeout)
 
     def get_camera_parameters(
-        self, camera: blueye.protocol.Camera, timeout: float = 0.5
+        self, camera: blueye.protocol.Camera, timeout: Optional[float] = None
     ) -> blueye.protocol.CameraParameters:
         """Get the camera parameters.
 
         Args:
             camera (blueye.protocol.Camera): The camera instance.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The camera parameters.
@@ -733,13 +899,13 @@ class ReqRepClient(threading.Thread):
     def set_camera_parameters(
         self,
         parameters: blueye.protocol.CameraParameters,
-        timeout: float = 0.5,
+        timeout: Optional[float] = None,
     ) -> blueye.protocol.SetCameraParametersRep:
         """Set the camera parameters.
 
         Args:
             parameters (blueye.protocol.CameraParameters): The camera parameters.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The response message.
@@ -749,11 +915,13 @@ class ReqRepClient(threading.Thread):
             request, blueye.protocol.SetCameraParametersRep, timeout
         )
 
-    def get_overlay_parameters(self, timeout: float = 0.05) -> blueye.protocol.OverlayParameters:
+    def get_overlay_parameters(
+        self, timeout: Optional[float] = None
+    ) -> blueye.protocol.OverlayParameters:
         """Get the overlay parameters.
 
         Args:
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             blueye.protocol.OverlayParameters: The overlay parameters.
@@ -765,13 +933,13 @@ class ReqRepClient(threading.Thread):
         return response.overlay_parameters
 
     def set_overlay_parameters(
-        self, parameters: blueye.protocol.OverlayParameters, timeout: float = 0.05
+        self, parameters: blueye.protocol.OverlayParameters, timeout: Optional[float] = None
     ) -> blueye.protocol.SetOverlayParametersRep:
         """Set the overlay parameters.
 
         Args:
             parameters (blueye.protocol.OverlayParameters): The overlay parameters.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The response message.
@@ -781,12 +949,12 @@ class ReqRepClient(threading.Thread):
             request, blueye.protocol.SetOverlayParametersRep, timeout
         )
 
-    def sync_time(self, time: int, timeout: float = 0.05) -> blueye.protocol.SyncTimeRep:
+    def sync_time(self, time: int, timeout: Optional[float] = None) -> blueye.protocol.SyncTimeRep:
         """Synchronize the time with the drone.
 
         Args:
             time (int): The Unix timestamp to synchronize.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The response message.
@@ -800,14 +968,14 @@ class ReqRepClient(threading.Thread):
         self,
         client_info: blueye.protocol.ClientInfo = None,
         is_observer: bool = False,
-        timeout: float = 0.05,
+        timeout: Optional[float] = None,
     ) -> blueye.protocol.ConnectClientRep:
         """Connect a client to the drone.
 
         Args:
             client_info (blueye.protocol.ClientInfo, optional): The client information.
             is_observer (bool, optional): Whether the client is an observer.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The connect client response.
@@ -818,13 +986,13 @@ class ReqRepClient(threading.Thread):
         return self._send_request_get_response(request, blueye.protocol.ConnectClientRep, timeout)
 
     def disconnect_client(
-        self, client_id: int, timeout: float = 0.05
+        self, client_id: int, timeout: Optional[float] = None
     ) -> blueye.protocol.DisconnectClientRep:
         """Disconnect a client from the drone.
 
         Args:
             client_id (int): The client ID.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The disconnect client response.
@@ -835,14 +1003,17 @@ class ReqRepClient(threading.Thread):
         )
 
     def set_telemetry_msg_publish_frequency(
-        self, msg: proto.message.MessageMeta | str, frequency: float, timeout: float = 0.05
+        self,
+        msg: proto.message.MessageMeta | str,
+        frequency: float,
+        timeout: Optional[float] = None,
     ) -> blueye.protocol.SetPubFrequencyRep:
         """Set the telemetry message publish frequency.
 
         Args:
             msg (proto.message.MessageMeta | str): The message type.
             frequency (float): The publish frequency.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The set publish frequency response.
@@ -855,14 +1026,17 @@ class ReqRepClient(threading.Thread):
         return self._send_request_get_response(request, blueye.protocol.SetPubFrequencyRep, timeout)
 
     def set_telemetry_msg_log_frequency(
-        self, msg: proto.message.MessageMeta | str, frequency: float, timeout: float = 0.05
+        self,
+        msg: proto.message.MessageMeta | str,
+        frequency: float,
+        timeout: Optional[float] = None,
     ) -> blueye.protocol.SetLogFrequencyRep:
         """Set how often a telemetry message is written to the dive log.
 
         Args:
             msg (proto.message.MessageMeta | str): The message type.
             frequency (float): The log frequency.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The set log frequency response.
@@ -875,13 +1049,13 @@ class ReqRepClient(threading.Thread):
         return self._send_request_get_response(request, blueye.protocol.SetLogFrequencyRep, timeout)
 
     def get_telemetry_msg(
-        self, msg: proto.message.MessageMeta | str, timeout: float = 0.05
+        self, msg: proto.message.MessageMeta | str, timeout: Optional[float] = None
     ) -> blueye.protocol.GetTelemetryRep:
         """Get a telemetry message.
 
         Args:
             msg (proto.message.MessageMeta | str): The message type.
-            timeout (float, optional): The timeout for the response.
+            timeout (float, optional): Seconds to wait for the response.
 
         Returns:
             The telemetry message.
@@ -890,13 +1064,13 @@ class ReqRepClient(threading.Thread):
         request = blueye.protocol.GetTelemetryReq(message_type=message_type)
         return self._send_request_get_response(request, blueye.protocol.GetTelemetryRep, timeout)
 
-    def get_active_mission(self, timeout: float = 0.05) -> blueye.protocol.GetMissionRep:
+    def get_active_mission(self, timeout: Optional[float] = None) -> blueye.protocol.GetMissionRep:
         """Get the active mission from the drone"""
         request = blueye.protocol.GetMissionReq()
         return self._send_request_get_response(request, blueye.protocol.GetMissionRep, timeout)
 
     def set_mission(
-        self, mission: blueye.protocol.Mission, timeout: float = 0.05
+        self, mission: blueye.protocol.Mission, timeout: Optional[float] = None
     ) -> blueye.protocol.SetMissionRep:
         """Send a new mission to the drone
 

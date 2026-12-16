@@ -118,3 +118,24 @@ def test_callback_added_during_dispatch_runs_from_the_next_message(mocker, telem
     late.assert_not_called()
     telemetry_client._handle_message(_depth_msg(2.0))
     late.assert_called_once()
+
+
+def test_age_of_a_message_that_has_not_arrived_is_none(telemetry_client):
+    assert telemetry_client.get_age(bp.DepthTel) is None
+
+
+def test_age_counts_from_when_the_message_arrived(mocker, telemetry_client):
+    clock = mocker.patch("blueye.sdk.connection.time.monotonic", return_value=100.0)
+    depth_tel = bp.DepthTel.serialize(bp.DepthTel(depth={"value": 1.0}))
+    telemetry_client._handle_message((b"blueye.protocol.DepthTel", depth_tel))
+    clock.return_value = 102.5
+    assert telemetry_client.get_age(bp.DepthTel) == 2.5
+    assert telemetry_client.get_age(bp.AttitudeTel) is None
+    assert telemetry_client.seconds_since_last_message() == 2.5
+
+
+def test_an_unknown_message_still_counts_as_traffic(mocker, telemetry_client):
+    clock = mocker.patch("blueye.sdk.connection.time.monotonic", return_value=50.0)
+    telemetry_client._handle_message((b"blueye.protocol.UnknownTel", b""))
+    clock.return_value = 51.0
+    assert telemetry_client.seconds_since_last_message() == 1.0

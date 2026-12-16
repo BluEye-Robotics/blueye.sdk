@@ -254,6 +254,10 @@ class Motion:
         the last motion input it received until a new one arrives or its watchdog times out, so
         this is what [`disconnect`][blueye.sdk.drone.Drone.disconnect] sends before letting go.
         """
+        self._send_zero()
+
+    def _send_zero(self):
+        """zero_setpoints() for the SDK's own use when connecting and registering."""
         with self.thruster_lock:
             self._zero_setpoints()
 
@@ -264,6 +268,18 @@ class Motion:
         for gain in self._current_boost_setpoints:
             self._current_boost_setpoints[gain] = 0
         self._send_motion_input_message()
+
+    def _forget_setpoints(self):
+        """Set every stored setpoint to zero without sending anything.
+
+        For a client that has lost control: the setpoints it held are not the drone's any more,
+        and a setter that changes one axis sends the stored value of the others with it.
+        """
+        with self.thruster_lock:
+            for axis in self._current_thruster_setpoints:
+                self._current_thruster_setpoints[axis] = 0
+            for gain in self._current_boost_setpoints:
+                self._current_boost_setpoints[gain] = 0
 
     def _stop_input(self, zero: bool):
         """Stop sending motion input, after a last zero when `zero` is set.
