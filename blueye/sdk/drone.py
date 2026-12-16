@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import threading
 import time
 import weakref
 from datetime import datetime
@@ -17,6 +18,7 @@ from packaging import version
 from .battery import Battery
 from .camera import Camera
 from .connection import (
+    MULTIBEAM_TELEMETRY_PORT,
     CtrlClient,
     ReqRepClient,
     TelemetryClient,
@@ -244,7 +246,9 @@ class Telemetry:
                 block the telemetry communication. It is called with two arguments, the message
                 type name and the message object. An exception raised by the callback is logged
                 and otherwise ignored, so it does not stop the telemetry thread or the other
-                callbacks.
+                callbacks. Callbacks for `MultibeamPingTel` run on a second thread, since the
+                sonar pings come on their own port, so a callback registered for pings and for
+                other messages can run on two threads at once.
             raw (bool, optional):
                 Pass the raw data instead of the deserialized message to the callback function.
             **kwargs:
@@ -256,6 +260,10 @@ class Telemetry:
         uuid_hex = self._parent_drone._telemetry_watcher.add_callback(
             msg_filter, callback, raw, **kwargs
         )
+        if blueye.protocol.MultibeamPingTel in msg_filter:
+            # The pings come on their own port, which is opened when a sonar is discovered.
+            # Opening it here as well covers a sonar that is plugged in later.
+            self._parent_drone._start_multibeam_telemetry()
         return uuid_hex
 
     def remove_msg_callback(self, callback_id: str) -> Optional[str]:
@@ -280,7 +288,12 @@ class Telemetry:
 
         Returns:
             The latest message of the specified type, or None if no message has been received yet.
+            `MultibeamPingTel` comes on a port of its own, which the SDK listens to once a
+            multibeam sonar has been discovered or a callback for the pings has been added.
+            Before that this returns None for it and logs a warning.
         """
+        if msg_type is blueye.protocol.MultibeamPingTel:
+            return self._get_multibeam_ping(deserialize)
         try:
             msg = self._parent_drone._telemetry_watcher.get(msg_type)
         except KeyError:
@@ -291,6 +304,26 @@ class Telemetry:
             return msg_type.deserialize(msg)
         else:
             return msg
+
+    def _get_multibeam_ping(self, deserialize: bool):
+        """The latest sonar ping, from the multibeam port. The drone cannot be asked for it."""
+        drone = self._parent_drone
+        if isinstance(drone._telemetry_watcher, _NoConnectionClient):
+            # Raises ConnectionError, as every other message does without a connection
+            drone._telemetry_watcher.get(blueye.protocol.MultibeamPingTel)
+        watcher = drone._multibeam_telemetry_watcher
+        if watcher is None:
+            logger.warning(
+                "MultibeamPingTel is published on its own port, which the SDK listens to once "
+                "a multibeam sonar is discovered on a guest port. None has been discovered, "
+                "so there are no pings to return"
+            )
+            return None
+        try:
+            msg = watcher.get(blueye.protocol.MultibeamPingTel)
+        except KeyError:
+            return None
+        return blueye.protocol.MultibeamPingTel.deserialize(msg) if deserialize else msg
 
 
 # The drones that are connected right now, so that the interpreter can disconnect them on exit.
@@ -425,6 +458,10 @@ class Drone:
         self._telemetry_watcher = _NoConnectionClient()
         self._req_rep_client = _NoConnectionClient()
         self._ctrl_client = _NoConnectionClient()
+        # The client for the multibeam port, None until a sonar is discovered or a callback
+        # for its pings is added, and again after disconnecting
+        self._multibeam_telemetry_watcher: Optional[TelemetryClient] = None
+        self._multibeam_telemetry_lock = threading.Lock()
 
         self.peripherals: Optional[List[Peripheral]] = None
         """The peripherals connected to the drone's guest ports.
@@ -616,6 +653,38 @@ class Drone:
         self.multibeam = None
         self._track_generic_servos(False)
 
+    def _start_multibeam_telemetry(self):
+        """Listen for sonar pings on the multibeam port, if not already listening.
+
+        The sonar driver publishes `MultibeamPingTel` on a port of its own. The client for it
+        calls the same callbacks as the main telemetry client, and subscribes to the pings
+        only: the driver also sends the configuration and discovery messages there, which
+        already arrive on the main port. A ping is a few hundred kilobytes, so the socket
+        queues two and drops the rest while a callback is busy.
+        """
+        with self._multibeam_telemetry_lock:
+            if self._multibeam_telemetry_watcher is not None:
+                return
+            # disconnect() clears `connected` before it stops this client under the same lock,
+            # so a discovery callback that is still running cannot start one after that
+            if not self.connected or isinstance(self._telemetry_watcher, _NoConnectionClient):
+                return
+            watcher = TelemetryClient(
+                self,
+                port=MULTIBEAM_TELEMETRY_PORT,
+                topics=(blueye.protocol.MultibeamPingTel.meta.full_name,),
+                receive_high_water_mark=2,
+                share_callbacks_with=self._telemetry_watcher,
+            )
+            watcher.start()
+            self._multibeam_telemetry_watcher = watcher
+
+    def _stop_multibeam_telemetry(self):
+        with self._multibeam_telemetry_lock:
+            if self._multibeam_telemetry_watcher is not None:
+                self._multibeam_telemetry_watcher.stop()
+                self._multibeam_telemetry_watcher = None
+
     @staticmethod
     def _generic_servo_callback(msg_type: str, msg: blueye.protocol.GenericServoTel, drone: Drone):
         drone._generic_servo_tel[msg.servo.guest_port_number] = msg
@@ -695,6 +764,8 @@ class Drone:
         self.peripherals = peripherals
         self._guest_ports_known = True
         self._track_generic_servos(any(isinstance(p, GenericServo) for p in peripherals))
+        if self.multibeam is not None:
+            self._start_multibeam_telemetry()
 
     def connect(
         self,
@@ -846,6 +917,7 @@ class Drone:
         self._track_generic_servos(False)
 
         self._watchdog_publisher.stop()
+        self._stop_multibeam_telemetry()
         self._telemetry_watcher.stop()
         self._req_rep_client.stop()
         self._ctrl_client.stop()

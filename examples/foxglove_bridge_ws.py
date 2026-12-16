@@ -101,6 +101,8 @@ def get_protobuf_descriptors(namespace):
 async def main():
     # Initialize the drone
     myDrone = Drone(connect_as_observer=True)
+    # The empty filter means every message. The pings of a multibeam sonar are among them
+    # when the drone has one: the SDK reads them from the sonar's own port, 5558.
     myDrone.telemetry.add_msg_callback([], parse_message, raw=True)
 
     # Specify the server's host, port, and a human-readable name
