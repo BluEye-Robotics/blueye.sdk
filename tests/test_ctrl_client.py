@@ -113,3 +113,25 @@ class TestFlush:
         start = time.monotonic()
         ctrl_client.stop()
         assert time.monotonic() - start < 0.5
+
+
+def test_send_queues_any_control_message(ctrl_client):
+    ctrl_client.send(bp.ResetOdometerCtrl())
+    assert isinstance(ctrl_client._messages_to_send.get_nowait(), bp.ResetOdometerCtrl)
+
+
+@pytest.mark.parametrize("not_a_control_message", [bp.ResetOdometerCtrl, bp.PingReq(), bp.DepthTel(), "LightsCtrl", None])  # fmt: skip
+def test_send_refuses_what_the_drone_would_drop(ctrl_client, not_a_control_message):
+    with pytest.raises(TypeError):
+        ctrl_client.send(not_a_control_message)
+    assert ctrl_client._messages_to_send.empty()
+
+
+def test_send_queues_the_message_as_it_was_when_sent(ctrl_client):
+    msg = bp.LightsCtrl(lights={"value": 0.2})
+    ctrl_client.send(msg)
+    msg.lights.value = 0.8
+    ctrl_client.send(msg)
+
+    queued = [ctrl_client._messages_to_send.get_nowait().lights.value for _ in range(2)]
+    assert queued == pytest.approx([0.2, 0.8])

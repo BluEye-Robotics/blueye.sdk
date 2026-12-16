@@ -55,6 +55,8 @@ The SDK works with every Blueye model: the Pioneer, Pro, X1, X3, X3 Ultra and X7
 ## Documentation
 The [documentation](https://blueye-robotics.github.io/blueye.sdk/) covers connecting, movement, video, logs, configuration, telemetry, peripherals and missions, with a full API reference.
 
+The SDK does not have a method for everything the Blueye app can do. Features without one can often be reached by [sending the drone's protocol messages directly](https://blueye-robotics.github.io/blueye.sdk/latest/protocol-messages/).
+
 The surface unit's Wi-Fi usually has no internet access, so a copy of the documentation for the installed version ships with the package. Open it with:
 
 ```python

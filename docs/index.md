@@ -26,6 +26,7 @@ The SDK works with every Blueye model, as long as the drone runs [Blunux 4.2.6 o
 - **Logs**: [listing and downloading dive logs](logs/listing-and-downloading.md), [plotting them](logs/plotting.md) and [viewing them in Foxglove](logs/foxglove-bez-to-mcap.md).
 - **Drone settings**: [camera, overlay and other parameters](configuration.md), and [the drone's model and hardware](drone-info.md).
 - **Telemetry**: [subscribing to telemetry messages](telemetry-callback.md) and [visualizing live sensor data](foxglove-bridge.md).
+- **Protocol messages**: [sending and reading the drone's messages directly](protocol-messages.md), for features the SDK has no method for.
 - **Guest port tools**: [grippers, lights, lasers, servos and sensors](peripherals.md).
 - **Missions**: [planning and running missions](mission-planning.md).
 - **The blueye command**: [the CLI](cli.md) for logs, computer vision models and other tasks from the terminal.

@@ -1064,3 +1064,58 @@ def test_ping_uses_the_request_timeout_unless_given_one(mocked_drone):
 
     mocked_drone.ping(timeout=0.5)
     mocked_drone._req_rep_client.ping.assert_called_with(0.5)
+
+
+def test_send_control_hands_the_message_to_the_control_client(mocked_drone):
+    msg = bp.ResetOdometerCtrl()
+
+    mocked_drone.send_control(msg)
+
+    mocked_drone._ctrl_client.send.assert_called_once_with(msg)
+
+
+def test_wait_until_sent_flushes_the_control_client(mocked_drone):
+    mocked_drone._ctrl_client.flush.return_value = False
+
+    assert mocked_drone.wait_until_sent(timeout=0.5) is False
+
+    mocked_drone._ctrl_client.flush.assert_called_once_with(0.5)
+
+
+def test_request_returns_the_reply_of_the_request_client(mocked_drone):
+    reply = bp.GetBatteryRep(battery={"level": 0.5})
+    mocked_drone._req_rep_client.request.return_value = reply
+    request = bp.GetBatteryReq()
+
+    assert mocked_drone.request(request, timeout=3) is reply
+
+    mocked_drone._req_rep_client.request.assert_called_once_with(request, None, 3)
+
+
+@pytest.mark.parametrize("method", ["send_control", "request"])
+def test_raw_messages_need_a_connection(mocked_drone_not_connected, method):
+    with pytest.raises(ConnectionError):
+        getattr(mocked_drone_not_connected, method)(bp.PingReq())
+
+
+@pytest.mark.parametrize("name", ["DepthTel", "blueye.protocol.DepthTel"])
+def test_telemetry_get_takes_the_name_of_a_message(mocked_drone, name):
+    depth_tel = bp.DepthTel(depth={"value": 3.5})
+    mocked_drone._telemetry_watcher._state[bp.DepthTel] = bp.DepthTel.serialize(depth_tel)
+    mocked_drone._req_rep_client.get_telemetry_msg.reset_mock()
+
+    assert mocked_drone.telemetry.get(name) == depth_tel
+    assert mocked_drone.telemetry.get(name, deserialize=False) == bp.DepthTel.serialize(depth_tel)
+    mocked_drone._req_rep_client.get_telemetry_msg.assert_not_called()
+
+
+def test_telemetry_get_asks_the_drone_for_a_message_the_protocol_package_lacks(mocked_drone):
+    mocked_drone._req_rep_client.get_telemetry_msg.reset_mock()
+    mocked_drone._req_rep_client.get_telemetry_msg.return_value = bp.GetTelemetryRep(
+        payload={"type_url": "type.googleapis.com/blueye.protocol.FutureTel", "value": b"\x01"}
+    )
+
+    assert mocked_drone.telemetry.get("FutureTel", deserialize=False) == b"\x01"
+    mocked_drone._req_rep_client.get_telemetry_msg.assert_called_once_with("FutureTel")
+    with pytest.raises(ValueError, match="deserialize=False"):
+        mocked_drone.telemetry.get("FutureTel")

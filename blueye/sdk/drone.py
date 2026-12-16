@@ -268,13 +268,17 @@ class Telemetry:
         self._parent_drone._telemetry_watcher.remove_callback(callback_id)
 
     def get(
-        self, msg_type: proto.message.Message, deserialize=True
+        self, msg_type: proto.message.Message | str, deserialize=True
     ) -> Optional[proto.message.Message | bytes]:
         """Get the latest telemetry message of the specified type.
 
         Args:
-            msg_type (proto.message.Message):
-                The message type to get. E.g., blueye.protocol.DepthTel.
+            msg_type (proto.message.Message | str):
+                The message type to get. E.g., blueye.protocol.DepthTel. The name works too,
+                as `"DepthTel"` or `"blueye.protocol.DepthTel"`. A drone running a newer Blunux
+                version can publish messages the installed `blueye.protocol` does not have.
+                Those are asked for by name with `deserialize=False`, and every such call is a
+                request to the drone.
             deserialize (bool, optional):
                 If True, the message will be deserialized before being returned. If False, the raw
                 bytes will be returned.
@@ -287,7 +291,20 @@ class Telemetry:
             The latest message of the specified type, or None if no message has been received
             yet. Also None when the message had to be requested and the drone did not answer in
             time.
+
+        Raises:
+            ValueError: If `msg_type` is a name the installed `blueye.protocol` does not have and
+                `deserialize` is True.
         """
+        if isinstance(msg_type, str):
+            known_type = getattr(blueye.protocol, message_type_name(msg_type), None)
+            if type(known_type) is proto.message.MessageMeta:
+                msg_type = known_type
+            elif deserialize:
+                raise ValueError(
+                    f"{msg_type} is not a message in the installed blueye.protocol, so it cannot "
+                    "be deserialized. Pass deserialize=False for the bytes"
+                )
         try:
             msg = self._parent_drone._telemetry_watcher.get(msg_type)
         except KeyError:
@@ -1277,6 +1294,92 @@ class Drone:
         return {"main": n_streamers_msg.main, "guestport": n_streamers_msg.guestport}
 
     active_video_streams = deprecated_property("get_active_video_streams")
+
+    def send_control(self, msg: proto.message.Message):
+        """Send any control message to the drone.
+
+        The setters of the SDK cover the common control messages. This sends the rest, see
+        [Using protocol messages directly](../../../protocol-messages.md) for the list and for
+        the ones the drone ignores.
+
+        The message is queued and sent from a background thread, and the drone does not confirm
+        control messages. Watch the telemetry the message affects to see what the drone did,
+        and call [`wait_until_sent`][blueye.sdk.drone.Drone.wait_until_sent] before a script
+        ends right after sending. The drone acts on control messages from any connected client,
+        an observer included.
+
+        Args:
+            msg (proto.message.Message): An instance of a `blueye.protocol` message whose name
+                ends in `Ctrl`, such as `blueye.protocol.ResetOdometerCtrl()`.
+
+        Raises:
+            TypeError: If `msg` is not a control message instance.
+            ConnectionError: If the drone is not connected.
+        """
+        self._ctrl_client.send(msg)
+
+    def wait_until_sent(self, timeout: float = 1.0) -> bool:
+        """Wait until every queued control message has been handed to the network.
+
+        Control messages, from [`send_control`][blueye.sdk.drone.Drone.send_control] and from
+        setters such as [`set_lights`][blueye.sdk.drone.Drone.set_lights], are sent from a
+        background thread. [`disconnect`][blueye.sdk.drone.Drone.disconnect] waits for them, so
+        this is for scripts that need to know a message has left before they carry on. It does
+        not tell whether the drone received the message.
+
+        Args:
+            timeout (float, optional): Seconds to wait.
+
+        Returns:
+            True if everything was sent, False if messages were still queued when the time ran
+            out.
+
+        Raises:
+            ConnectionError: If the drone is not connected.
+        """
+        return self._ctrl_client.flush(timeout)
+
+    def request(
+        self,
+        request: proto.message.Message,
+        response_type: Optional[proto.message.MessageMeta] = None,
+        timeout: Optional[float] = None,
+    ) -> proto.message.Message:
+        """Send any request message to the drone and return its reply.
+
+        The SDK wraps the common requests in methods of their own. This sends the rest, see
+        [Using protocol messages directly](../../../protocol-messages.md).
+
+        ```python
+        import blueye.protocol as bp
+
+        reply = drone.request(bp.GetPersistentStorageSettingsReq())
+        print(reply.persistent_storage_settings)
+        ```
+
+        Args:
+            request (proto.message.Message): An instance of a `blueye.protocol` message whose
+                name ends in `Req`.
+            response_type (proto.message.MessageMeta, optional): The reply type to expect. Left
+                out, it is the message named like the request with `Rep` in place of `Req`,
+                which holds for every request in `blueye.protocol`.
+            timeout (float, optional): Seconds to wait for the reply. Left out,
+                [`request_timeout`][blueye.sdk.drone.Drone.request_timeout] is used.
+
+        Returns:
+            The reply, an instance of the reply type.
+
+        Raises:
+            TypeError: If `request` is not a message instance.
+            ValueError: If the reply type cannot be found from the name of the request.
+            blueye.protocol.exceptions.ResponseTimeout: If the drone does not answer in time.
+            blueye.sdk.connection.RequestFailed: If the drone answers with its empty error
+                reply: it does not know the request, or failed to handle it.
+            blueye.sdk.connection.UnexpectedResponse: If the drone answers with a reply of
+                another type.
+            ConnectionError: If the drone is not connected.
+        """
+        return self._req_rep_client.request(request, response_type, timeout)
 
     def ping(self, timeout: Optional[float] = None):
         """Ping the drone.

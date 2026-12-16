@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 500" role="img" aria-labelledby="title desc" font-family="Roboto, Helvetica, Arial, sans-serif" font-size="13">
+  <title id="title">How protocol messages travel between a script and the drone</title>
+  <desc id="desc">Three channels connect the SDK and the drone: telemetry from the drone on port 5555, control messages to the drone on port 5557, and requests with replies on port 5556. Every message is sent as two frames, the full type name and the serialized message. A Tel, Ctrl, Req or Rep message is a thin wrapper around a message from message_formats.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#0d2e4e"/>
+    </marker>
+  </defs>
+  <rect width="780" height="500" rx="8" fill="#ffffff"/>
+
+  <!-- The three channels -->
+  <rect x="24" y="24" width="150" height="212" rx="6" fill="#0d2e4e"/>
+  <text x="99" y="124" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="bold">Your script</text>
+  <text x="99" y="146" text-anchor="middle" fill="#ffffff">blueye.sdk</text>
+  <rect x="606" y="24" width="150" height="212" rx="6" fill="#0d2e4e"/>
+  <text x="681" y="136" text-anchor="middle" fill="#ffffff" font-size="15" font-weight="bold">Drone</text>
+
+  <g fill="#0d2e4e">
+    <line x1="602" y1="62" x2="180" y2="62" stroke="#0d2e4e" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="390" y="50" text-anchor="middle" font-weight="bold">Telemetry, port 5555</text>
+    <text x="390" y="82" text-anchor="middle">…Tel messages, published by the drone to every client</text>
+
+    <line x1="178" y1="130" x2="600" y2="130" stroke="#0d2e4e" stroke-width="2" marker-end="url(#arrow)"/>
+    <text x="390" y="118" text-anchor="middle" font-weight="bold">Control, port 5557</text>
+    <text x="390" y="150" text-anchor="middle">…Ctrl messages, no answer</text>
+
+    <line x1="178" y1="198" x2="600" y2="198" stroke="#0d2e4e" stroke-width="2" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+    <text x="390" y="186" text-anchor="middle" font-weight="bold">Request and reply, port 5556</text>
+    <text x="390" y="218" text-anchor="middle">a …Req message out, its …Rep message back</text>
+  </g>
+
+  <!-- One message on the wire -->
+  <text x="24" y="276" fill="#0d2e4e" font-size="15" font-weight="bold">One message on the wire: two frames</text>
+  <rect x="24" y="290" width="250" height="52" rx="6" fill="#e3f4f7" stroke="#00a0b4" stroke-width="1.5"/>
+  <text x="36" y="310" fill="#0d2e4e" font-weight="bold">Frame 1: the type name</text>
+  <text x="36" y="330" fill="#0d2e4e" font-family="Roboto Mono, Menlo, Consolas, monospace" font-size="12">blueye.protocol.DepthTel</text>
+  <rect x="290" y="290" width="466" height="52" rx="6" fill="#e3f4f7" stroke="#00a0b4" stroke-width="1.5"/>
+  <text x="302" y="310" fill="#0d2e4e" font-weight="bold">Frame 2: the message, serialized with protobuf</text>
+  <text x="302" y="330" fill="#0d2e4e" font-family="Roboto Mono, Menlo, Consolas, monospace" font-size="12">DepthTel.serialize(msg)</text>
+
+  <!-- Wrapper structure -->
+  <text x="24" y="382" fill="#0d2e4e" font-size="15" font-weight="bold">Inside a message: a wrapper around a message format</text>
+  <g font-family="Roboto Mono, Menlo, Consolas, monospace" font-size="12" fill="#0d2e4e">
+    <rect x="24" y="396" width="232" height="80" rx="6" fill="#f3f5f7" stroke="#0d2e4e" stroke-width="1.5"/>
+    <text x="36" y="416" font-weight="bold">DepthTel</text>
+    <rect x="36" y="426" width="208" height="40" rx="4" fill="#ffffff" stroke="#00a0b4" stroke-width="1.5"/>
+    <text x="46" y="443">depth: Depth</text>
+    <text x="46" y="459">  value: float</text>
+
+    <rect x="274" y="396" width="232" height="80" rx="6" fill="#f3f5f7" stroke="#0d2e4e" stroke-width="1.5"/>
+    <text x="286" y="416" font-weight="bold">LightsCtrl</text>
+    <rect x="286" y="426" width="208" height="40" rx="4" fill="#ffffff" stroke="#00a0b4" stroke-width="1.5"/>
+    <text x="296" y="443">lights: Lights</text>
+    <text x="296" y="459">  value: float</text>
+
+    <rect x="524" y="396" width="232" height="80" rx="6" fill="#f3f5f7" stroke="#0d2e4e" stroke-width="1.5"/>
+    <text x="536" y="416" font-weight="bold">GetBatteryRep</text>
+    <rect x="536" y="426" width="208" height="40" rx="4" fill="#ffffff" stroke="#00a0b4" stroke-width="1.5"/>
+    <text x="546" y="443">battery: Battery</text>
+    <text x="546" y="459">  voltage, level, temperature</text>
+  </g>
+</svg>
