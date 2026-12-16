@@ -107,14 +107,14 @@ wheels = [
 
 [[package]]
 name = "blueye-protocol"
-version = "3.6.0"
+version = "3.7.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "proto-plus" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/52/a4787548e1a88f56c4716a988d47b94cf1e8c57442b8a80831d6000436ba/blueye_protocol-3.6.0.tar.gz", hash = "sha256:4d3e82985fb24c526e9756dea7f62c8eb24fb2250bcbcc83ef5c9e95a02fa2a3", size = 82828, upload-time = "2026-11-06T08:32:49.31Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/99/7b/41dabc589b151badc19d109e66b01fd467edd3c9814bbc6e361f03064948/blueye_protocol-3.7.0.tar.gz", hash = "sha256:b593791b27dbb72eb5103bacd6e6f82314a682a9d23b4036d19fe0c4f08674ce", size = 115934, upload-time = "2026-12-14T11:04:45.827Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d1/7b/1451696c1e1320ad5d8eb4f00819f8df87f007a1a5f54350af926cde9fa8/blueye_protocol-3.6.0-py3-none-any.whl", hash = "sha256:b8cab00d0ef3727a3b1adab9ed5bdd81ed7b59af4db0e59239eb1af9a106a159", size = 87535, upload-time = "2026-11-06T08:32:48.032Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/11/d263d54406852f82b57bc7e85b97c9c7f14b1a67becffe8de65eba6bbade/blueye_protocol-3.7.0-py3-none-any.whl", hash = "sha256:3e94a4f215bfefb7fb64c2ec109eea42bf835034adba9eee876812588b308be0", size = 120627, upload-time = "2026-12-14T11:04:44.743Z" },
 ]
 
 [[package]]
@@ -174,7 +174,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "asciimatics", marker = "extra == 'examples'", specifier = ">=1.11.0,<2" },
-    { name = "blueye-protocol", specifier = ">=3.6.0,<4" },
+    { name = "blueye-protocol", specifier = ">=3.7.0,<4" },
     { name = "foxglove-websocket", marker = "extra == 'examples'", specifier = ">=0.1.2,<0.2" },
     { name = "inputs", marker = "extra == 'examples'", specifier = ">=0.5,<0.6" },
     { name = "matplotlib", marker = "extra == 'examples'", specifier = "~=3.10" },
