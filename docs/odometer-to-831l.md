@@ -4,7 +4,7 @@ This example shows how one can use the blueye.sdk to forward the odometer distan
 
 The PipeSonarL software accepts input from external cable counting systems, which is used to generate a 3D point cloud from a pipe inspection.
 
-On a Blueye X3, we can use the odometer distance from the position messages to generate the cable count for the PipeSonarL software. The odometer distance is the distance the drone has traveled since the last reset.
+On a Blueye X3, we can use the odometer distance from the position messages to generate the cable count for the PipeSonarL software. The odometer distance is the distance the drone has traveled since the last reset, see [Positioning](positioning.md#odometer).
 
 The script performs the following steps:
 

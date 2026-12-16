@@ -26,6 +26,7 @@ Some features need a Blunux version newer than the minimum. Most of them raise `
 
 | Feature | Blunux | Models | On an older version |
 | --- | --- | --- | --- |
+| [Heading mode](positioning.md#heading-mode) of the position estimate: [`set_heading_mode`][blueye.sdk.positioning.Positioning.set_heading_mode] and the `heading_mode` argument of [`reset_position`][blueye.sdk.positioning.Positioning.reset_position] | 4.3 | All | `RuntimeError` |
 | Separate [stream and recording resolutions](video/recording-and-stills.md) | 4.4.1 | X3 Ultra and X7 | The two share one resolution, and either setter changes both |
 | [`set_recording_bitrate`][blueye.sdk.camera.Camera.set_recording_bitrate] and [`set_recording_codec`][blueye.sdk.camera.Camera.set_recording_codec] | 5.0.0 | All, H.265 on the X3 Ultra and X7 only | `RuntimeError` |
 | [Image settings](configuration.md) of the 4K camera: brightness, contrast, saturation, gamma, sharpness, backlight compensation, denoise and eHDR | 5.0.0 | X3 Ultra and X7 | `RuntimeError` |
@@ -35,6 +36,7 @@ Some features need a Blunux version newer than the minimum. Most of them raise `
 | `GPGGA` and `GNGLL` sentences as [NMEA position input](nmea-publisher.md) | 5.1 | All | The drone ignores the sentences |
 | [IMU error flags](drone-info.md) in [`get_error_flags`][blueye.sdk.drone.Drone.get_error_flags] | 5.2 | All | The flags are left out |
 | [`has_attitude`][blueye.sdk.drone.Drone.has_attitude] | 5.2 | All | `RuntimeError` |
+| [`get_gnss_status`][blueye.sdk.positioning.Positioning.get_gnss_status] | 5.2 | Drones with the Blueye GNSS receiver | Returns `None` |
 
 The same camera settings passed to [`configure`][blueye.sdk.camera.Camera.configure] raise at the assignment, before anything is sent to the drone.
 

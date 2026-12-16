@@ -79,7 +79,7 @@ The auto modes are enabled with the `enable_*` methods on [`motion`][blueye.sdk.
 
 With auto depth or auto altitude on, the heave setpoint asks for a vertical speed instead of a force, and 0 holds the depth or altitude. With auto heading on, the yaw setpoint asks for a turn rate, and 0 holds the heading.
 
-The position sensors and their validity are listed in `PositionEstimateTel.position_estimate.navigation_sensors`, and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid. See [Navigation sensors](../peripherals.md#navigation-sensors) for which guest-port devices provide what.
+The position sensors and their validity are listed in `navigation_sensors` of the [position estimate](../positioning.md#the-position-estimate), and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid. See [Navigation sensors](../peripherals.md#navigation-sensors) for which guest-port devices provide what.
 
 ```python
 import time
