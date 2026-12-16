@@ -850,6 +850,10 @@ class Drone:
         # Motion input goes to the placeholder again, which raises like the other clients do
         self.motion._resume_input()
 
+        # The parameters the camera setters send were read from the drone on this connection.
+        # The next one may be to a drone that has been rebooted or used from the app since.
+        self.camera._forget_requested_parameters()
+
         # The peripherals belong to the connection that discovered them
         self._reset_peripherals(reported=False)
 

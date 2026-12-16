@@ -75,8 +75,16 @@ The `timeout` parameter (default: 0.5s) controls how long to wait for the drone 
 
 /// admonition | Setters send every parameter
     type: warning
-Each camera setter sends the full set of camera parameters, not only the one it changes. It fills in the rest from the parameters the SDK read last: on the first setter call, or by the most recent getter. A change made from the Blueye app after that read is written back over, and two setters in a row can undo each other if a getter ran in between. `configure()` reads the parameters when the block starts and sends one request, so use it when changing several parameters. The overlay setters work the same way with the overlay parameters. Sending only the changed field is tracked in [#221](https://github.com/BluEye-Robotics/blueye.sdk/issues/221).
+The drone takes camera parameters as one full set, so each camera setter sends all of them, not only the one it changes. The SDK reads the set from the drone the first time a setter or `configure()` needs it, and from then on changes it only through its own setters. Setters therefore do not undo each other, and a getter in between makes no difference. A change made from the Blueye app after that first read is written back over by the next setter. Call [`resync_parameters`][blueye.sdk.camera.Camera.resync_parameters] to take the drone's current parameters as the starting point again. A new connection does that by itself.
+
+Two parameters are not taken from the drone, because it does not report what was asked for. The recording bitrate is sent as automatic until you set one, and eHDR as on until you set it.
+
+The overlay setters also send every overlay parameter, and fill in the rest from the overlay parameters the SDK read last: on the first setter call, or by the most recent getter.
 ///
+
+The getters ask the drone and return the values in effect. The drone takes up to about half a second to report a change, so a getter called right after a setter can return the old value. An X3 reports the new stream resolution before the new recording resolution while it applies a change.
+
+The X3 has one resolution for both the stream and the recording and uses the lower of the two settings, and both getters then report that resolution. To raise it, both settings have to be at the new resolution or above, most simply by setting both in one `configure()` block. 2K and 4K are limited to 1080p on the X3.
 
 Exposure and white balance apply to every model, with -1 for automatic: [`set_exposure`][blueye.sdk.camera.Camera.set_exposure] and [`set_whitebalance`][blueye.sdk.camera.Camera.set_whitebalance]. [`set_gain`][blueye.sdk.camera.Camera.set_gain] differs per model: -1 keeps the current gain on the Pioneer, Pro, X1 and X3, and on the X3 Ultra and X7 a manual gain only takes effect with a manual exposure. [`set_hue`][blueye.sdk.camera.Camera.set_hue] only has an effect on the Pioneer, Pro, X1 and X3.
 
