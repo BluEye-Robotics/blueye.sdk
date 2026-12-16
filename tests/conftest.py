@@ -142,6 +142,10 @@ def mocked_req_rep_client(mocker):
     """
     client = mocker.patch("blueye.sdk.drone.ReqRepClient", autospec=True)
     client.return_value.get_telemetry_msg.return_value = bp.GetTelemetryRep()
+    # The drone hands out client id 1 and control with it, as to the first client to connect
+    client.return_value.connect_client.return_value = bp.ConnectClientRep(
+        client_id=1, client_id_in_control=1
+    )
     return client
 
 

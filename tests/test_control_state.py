@@ -448,6 +448,7 @@ class TestControlChangeOrdering:
         mocked_drone.on_control_changed(
             lambda in_control: in_control and mocked_drone.motion.set_surge(0.5)
         )
+        blueye.sdk.drone.CtrlClient.return_value.set_motion_input.reset_mock()
         mocked_drone.connect()
         ctrl = mocked_drone._ctrl_client
         surges = [call.args[0] for call in ctrl.set_motion_input.call_args_list]

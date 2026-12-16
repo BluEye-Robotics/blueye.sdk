@@ -13,7 +13,7 @@ with Drone() as myDrone:
 # Leaving the block zeroes every setpoint and disconnects
 ```
 
-The drone drops motion input while nobody is in control, and an observer is never given control, so a script that pilots the drone should connect without `connect_as_observer=True`. See [Connecting to the drone](../connecting.md).
+A script that pilots the drone has to be in control of it, so it should connect without `connect_as_observer=True`. While it is not in control, because it is an observer or because another client holds control, the methods on this page raise [`NotInControlError`][blueye.sdk.motion.NotInControlError] and send nothing. [`Drone.in_control`][blueye.sdk.drone.Drone.in_control] tells which it is. See [Observers](../connecting.md#observers).
 
 ## Axes and directions
 
