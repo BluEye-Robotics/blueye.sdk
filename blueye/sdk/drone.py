@@ -22,6 +22,7 @@ from .battery import Battery
 from .camera import Camera
 from .connection import (
     CtrlClient,
+    MotionInputPublisher,
     ReqRepClient,
     RequestError,
     TelemetryClient,
@@ -576,6 +577,7 @@ class Drone:
         self._telemetry_watcher = _NoConnectionClient()
         self._req_rep_client = _NoConnectionClient()
         self._ctrl_client = _NoConnectionClient()
+        self._motion_publisher: Optional[MotionInputPublisher] = None
 
         self.peripherals: Optional[List[Peripheral]] = None
         """The peripherals connected to the drone's guest ports.
@@ -951,6 +953,9 @@ class Drone:
             self._ctrl_client.flush()
         # The watchdog pets with our client id, so it starts once the drone has handed one out
         self._watchdog_publisher.start()
+        # Sends the motion setpoints from here on, while this client is in control
+        self._motion_publisher = MotionInputPublisher(self)
+        self._motion_publisher.start()
 
         # Populate the peripherals from the drone's guest port information. Discovery is driven by
         # the DroneInfoTel message alone, rather than the "gpdrone" entry in the HTTP feature list,
@@ -1016,6 +1021,9 @@ class Drone:
         # Before the telemetry client goes away, since _reset_peripherals runs after that
         self._track_generic_servos(False)
 
+        if self._motion_publisher is not None:
+            self._motion_publisher.stop()
+            self._motion_publisher = None
         self._watchdog_publisher.stop()
         self._telemetry_watcher.stop()
         self._req_rep_client.stop()

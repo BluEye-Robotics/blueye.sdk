@@ -931,6 +931,7 @@ class TestZeroThrustOnDisconnect:
             mocked_drone.motion.set_surge(0.5)
         mocked_drone.connect()
         mocked_drone.motion.set_surge(0.5)
+        mocked_drone.motion._publish_setpoint()
         mocked_drone._ctrl_client.set_motion_input.assert_called_with(
             0.5, 0, 0, 0, 0, 0, roll=0, pitch=0
         )

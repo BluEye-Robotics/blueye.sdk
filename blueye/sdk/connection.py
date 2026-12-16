@@ -14,6 +14,8 @@ import blueye.protocol
 import proto
 import zmq
 
+from .constants import MOTION_INPUT_RATE
+
 logger = logging.getLogger(__name__)
 
 
@@ -91,6 +93,52 @@ class WatchdogPublisher(threading.Thread):
 
     def stop(self):
         """Stop the watchdog thread started by run()."""
+        self._exit_flag.set()
+
+
+class MotionInputPublisher(threading.Thread):
+    """A thread that sends the motion input at a fixed rate while the client is in control.
+
+    The setters of [`Motion`][blueye.sdk.motion.Motion] store a setpoint, and this thread sends
+    the latest one [`MOTION_INPUT_RATE`][blueye.sdk.constants.MOTION_INPUT_RATE] times a second.
+    So the drone gets the same number of messages however often a script calls a setter.
+
+    Args:
+        parent_drone (blueye.sdk.Drone): The parent drone instance.
+    """
+
+    def __init__(self, parent_drone: "blueye.sdk.Drone"):
+        super().__init__(daemon=True)
+        self._parent_drone = parent_drone
+        self._exit_flag = threading.Event()
+
+    def run(self):
+        """Run the motion input publisher thread."""
+        period = 1 / MOTION_INPUT_RATE
+        next_send = time.monotonic() + period
+        failing = False
+        while not self._exit_flag.wait(max(0.0, next_send - time.monotonic())):
+            try:
+                self._parent_drone.motion._publish_setpoint()
+                failing = False
+            except ConnectionError:
+                # The connection was closed under the thread, which stop() is about to end
+                return
+            except Exception:
+                # The thread must outlive one bad period, or motion input would stop for good
+                # while the watchdog carries on. Logged once per run of failures.
+                if not failing:
+                    logger.exception("Could not send the motion input, trying again")
+                failing = True
+            next_send += period
+            now = time.monotonic()
+            if next_send < now:
+                # Fell behind, for instance while the computer slept. Carry on from now, with
+                # no burst to catch up.
+                next_send = now + period
+
+    def stop(self):
+        """Stop the thread started by run()."""
         self._exit_flag.set()
 
 

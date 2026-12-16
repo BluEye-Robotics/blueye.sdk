@@ -49,9 +49,9 @@ Boost and slow each have a dead band of 0.1: values up to 0.1 count as 0, and 0.
 
 ## One axis or all at once
 
-The setters change one axis and keep the others. [`send_thruster_setpoint`][blueye.sdk.motion.Motion.send_thruster_setpoint] sets surge, sway, heave and yaw in one message, and roll and pitch as keyword arguments that default to 0. [`get_current_thruster_setpoints`][blueye.sdk.motion.Motion.get_current_thruster_setpoints] returns what the SDK last sent.
+The setters change one axis and keep the others. [`send_thruster_setpoint`][blueye.sdk.motion.Motion.send_thruster_setpoint] sets surge, sway, heave and yaw in one message, and roll and pitch as keyword arguments that default to 0. [`get_current_thruster_setpoints`][blueye.sdk.motion.Motion.get_current_thruster_setpoints] returns the setpoints the SDK is sending.
 
-In a control loop, compute every axis and send them with one `send_thruster_setpoint` call per iteration:
+In a control loop, compute every axis and set them with one `send_thruster_setpoint` call per iteration:
 
 ```python
 import time
@@ -64,6 +64,17 @@ with Drone() as myDrone:
         myDrone.motion.send_thruster_setpoint(surge=0.3, sway=0, heave=-0.1, yaw=0)
         time.sleep(0.05)  # 20 Hz
 ```
+
+## How often to set a setpoint
+
+A setter stores its setpoint. While the script is in control, a background thread sends the latest setpoints to the drone 20 times a second ([`MOTION_INPUT_RATE`][blueye.sdk.constants.MOTION_INPUT_RATE]), whether they have changed or not. The Blueye app sends its stick input the same way.
+
+- A new setpoint reaches the drone within 50 ms.
+- Calling a setter more often than 20 times a second changes nothing on the drone: only the latest value is sent. A control loop at 20 Hz, as above, uses every value it computes.
+- [`zero_setpoints`][blueye.sdk.motion.Motion.zero_setpoints] is sent at once, without waiting for the next period.
+- When the script loses control the sending stops and the stored setpoints are cleared, and it starts again from zero when the script gets control back.
+
+Before blueye.sdk 2.10 every setter call sent its own message. A loop that called a setter 100 times a second sent more than drones on Blunux older than 5.2 could work through, and the input built up a backlog there: the drone kept acting on old setpoints for a long time after the script had sent new ones, or had stopped. Blunux 5.2 no longer builds that backlog, and with the fixed rate the SDK no longer sends more than 20 messages a second on any version.
 
 ## Auto modes and what they need
 
