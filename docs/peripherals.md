@@ -46,6 +46,8 @@ The drone has no class for its navigation sensors yet; they appear in `periphera
 | Ping sonar, mounted downwards | Altitude for auto altitude and seabed-relative depth set points. |
 | UGPS, USBL, NMEA input over UDP | Position for the map and for waypoint missions. The drone does not hold position on these, so station keeping and weather vaning need a DVL or the Blueye GNSS as well. |
 
+A DVL measures movement, so on its own it gives a position relative to where the drone started. The drone places that on the map from a GNSS fix, and without one from the pilot's position: send it with [`set_pilot_position`][blueye.sdk.drone.Drone.set_pilot_position] before the dive when the drone has a DVL and no GNSS fix.
+
 `PositionEstimateTel.position_estimate.navigation_sensors` lists the position sensors the drone sees with an `is_valid` flag each, and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid:
 
 ```python

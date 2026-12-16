@@ -77,13 +77,31 @@ Some instructions need a sensor the drone may not have. The drone checks them wh
 | Instruction | Needs | Without it |
 | --- | --- | --- |
 | Waypoint, go to home | A valid position estimate. A DVL, the drone's own Blueye GNSS, UGPS, USBL or NMEA input over UDP all count, unlike for station keeping. | The mission does not start: `MISSION_STATE_FAILED_TO_START_MISSION` with a `NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN` notification. A running mission is aborted after 3 seconds without a valid position. |
-| Go to home | The pilot's position as well, sent to the drone as [`PilotGPSPositionCtrl`][blueye.protocol.types.control.PilotGPSPositionCtrl]. The Blueye app sends it; the SDK has no method for it yet. The drone reports the position it holds in [`PilotGPSPositionTel`][blueye.protocol.types.telemetry.PilotGPSPositionTel]. | The drone reports `NOTIFICATION_TYPE_USER_POSITION_IS_UNKNOWN` and does not move on from the instruction. Pause or clear the mission. |
+| Go to home | The pilot's position as well, see [Go to home](#go-to-home). | The drone reports `NOTIFICATION_TYPE_USER_POSITION_IS_UNKNOWN` and does not carry out the instruction: the mission stays on it or is aborted. Clear the mission, or set the position and send the mission again. |
 | Photos by distance (`CAMERA_ACTION_TAKE_PHOTOS_DISTANCE`) | A valid position estimate, as for waypoints. | The drone reports `NOTIFICATION_TYPE_DRONE_POSITION_IS_UNKNOWN` and takes no photos. |
 | Depth set point measured from the seabed | An altitude sensor: a DVL or a downward-facing Ping sonar. | Without any altitude report the instruction is skipped with `NOTIFICATION_TYPE_INSTRUCTION_SKIPPED`. With a sensor that has no valid reading yet, the drone descends as if the bottom were 50 m below until the sensor sees it. |
 | Tilt multibeam servo | A multibeam servo on a guest port. | The instruction is skipped with `NOTIFICATION_TYPE_INSTRUCTION_SKIPPED`. |
 | Go to seabed, go to surface, depth set point from the surface, single photo, photos by time, tilt, wait | Nothing beyond the built-in sensors. | |
 
 The drone also aborts a mission when a waypoint is more than 300 m away, when it detects that it is stuck (`NOTIFICATION_TYPE_DRONE_IS_STUCK`), and when the client in control stops petting the watchdog, see [Connecting to the drone](connecting.md). `PositionEstimateTel.position_estimate.is_valid` is the position validity the mission checks, `navigation_sensors` in the same message lists each sensor with its own validity, and [`get_altitude`][blueye.sdk.drone.Drone.get_altitude] returns `None` while the altitude is not valid.
+
+### Go to home
+
+The go to home instruction takes the drone to the pilot, and the drone cannot find the pilot's position itself. The Blueye app sends the position of the phone or tablet it runs on. A script sends it with [`set_pilot_position`][blueye.sdk.drone.Drone.set_pilot_position], before it starts a mission with a go to home instruction:
+
+```python
+import blueye.protocol as bp
+from blueye.sdk import Drone
+from blueye.sdk.mission import prepare_new_mission
+
+d = Drone()
+d.set_pilot_position(latitude=63.4415, longitude=10.4174)
+
+go_home = bp.Instruction(go_to_home_command={})
+d.mission.load_and_run(prepare_new_mission([go_home]))
+```
+
+The drone keeps the position until it gets a new one or restarts, and reads it again every 2 seconds while it is on its way home, so a script on a moving boat can keep sending its position. [`get_pilot_position`][blueye.sdk.drone.Drone.get_pilot_position] returns the position the drone holds, or `None` when it has none. The drone treats a latitude or longitude of exactly 0 as not set.
 
 ## Getting status updates from the mission
 The drone reports mission progress and problems as notifications: a mission was loaded or started, a waypoint was reached, an instruction was skipped, the drone is stuck. [`add_notification_callback`][blueye.sdk.drone.Drone.add_notification_callback] calls a function once for each new notification, with the [`Notification`][blueye.protocol.types.message_formats.Notification] and its decoded value:

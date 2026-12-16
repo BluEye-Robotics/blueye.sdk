@@ -84,6 +84,22 @@ def open_local_documentation():
     webbrowser.open(documentation_path)
 
 
+def check_latitude_longitude(latitude: float, longitude: float):
+    """Raise `ValueError` unless the arguments are a WGS 84 position in decimal degrees.
+
+    Args:
+        latitude: Degrees north, in the range [-90, 90].
+        longitude: Degrees east, in the range [-180, 180].
+
+    Raises:
+        ValueError: If latitude or longitude is out of range, or not a number.
+    """
+    if not (-90 <= latitude <= 90):
+        raise ValueError(f"Latitude must be between -90 and 90 degrees, got {latitude}")
+    if not (-180 <= longitude <= 180):
+        raise ValueError(f"Longitude must be between -180 and 180 degrees, got {longitude}")
+
+
 def describe_enum(value) -> str:
     """Render a protocol enum value for a log or error message.
 
