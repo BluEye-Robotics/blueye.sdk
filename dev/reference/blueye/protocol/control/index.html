@@ -1965,10 +1965,32 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.CancelInstructionCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CancelInstructionCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#blueye.protocol.types.control.ClearMissionCtrl" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ClearMissionCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.ClearMissionRulesCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ClearMissionRulesCtrl
       
     </span>
   </a>
@@ -2200,6 +2222,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RestartGuestPortsCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.RunInstructionCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RunInstructionCtrl
       
     </span>
   </a>
@@ -2736,10 +2769,32 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.CancelInstructionCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;CancelInstructionCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#blueye.protocol.types.control.ClearMissionCtrl" class="md-nav__link">
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ClearMissionCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.ClearMissionRulesCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;ClearMissionRulesCtrl
       
     </span>
   </a>
@@ -2971,6 +3026,17 @@
     <span class="md-ellipsis">
       
         <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RestartGuestPortsCtrl
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#blueye.protocol.types.control.RunInstructionCtrl" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        <code class="doc-symbol doc-symbol-toc doc-symbol-class"></code>&nbsp;RunInstructionCtrl
       
     </span>
   </a>
@@ -3333,10 +3399,24 @@
           </div>
         </li>
         <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="            CancelInstructionCtrl (blueye.protocol.types.control.CancelInstructionCtrl)" href="#blueye.protocol.types.control.CancelInstructionCtrl">CancelInstructionCtrl</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p>Cancel an instruction started with RunInstructionCtrl.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
           <b><code><a class="autorefs autorefs-internal" title="            ClearMissionCtrl (blueye.protocol.types.control.ClearMissionCtrl)" href="#blueye.protocol.types.control.ClearMissionCtrl">ClearMissionCtrl</a></code></b>
           –
           <div class="doc-md-description">
             <p>Clear the loaded mission.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="            ClearMissionRulesCtrl (blueye.protocol.types.control.ClearMissionRulesCtrl)" href="#blueye.protocol.types.control.ClearMissionRulesCtrl">ClearMissionRulesCtrl</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p>Clears the mission rules.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -3484,6 +3564,13 @@
           –
           <div class="doc-md-description">
             <p>Restart the guest ports by turning power on and off.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><a class="autorefs autorefs-internal" title="            RunInstructionCtrl (blueye.protocol.types.control.RunInstructionCtrl)" href="#blueye.protocol.types.control.RunInstructionCtrl">RunInstructionCtrl</a></code></b>
+          –
+          <div class="doc-md-description">
+            <p>Run a single instruction right away, outside any mission.</p>
           </div>
         </li>
         <li class="doc-section-item field-body">
@@ -4203,6 +4290,63 @@ Only supported on X3 Ultra.</p>
 
 
 
+<h3 id="blueye.protocol.types.control.CancelInstructionCtrl" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">CancelInstructionCtrl</span>
+
+
+</h3>
+
+
+    <div class="doc doc-contents ">
+
+
+        <p>Cancel an instruction started with RunInstructionCtrl.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="blueye.protocol.types.control.CancelInstructionCtrl.request_id">request_id</span></code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>The request_id given to RunInstructionCtrl.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+  <div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
 <h3 id="blueye.protocol.types.control.ClearMissionCtrl" class="doc doc-heading">
 <code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ClearMissionCtrl</span>
 
@@ -4214,6 +4358,34 @@ Only supported on X3 Ultra.</p>
 
 
         <p>Clear the loaded mission.</p>
+
+
+
+
+
+
+
+
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="blueye.protocol.types.control.ClearMissionRulesCtrl" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">ClearMissionRulesCtrl</span>
+
+
+</h3>
+
+
+    <div class="doc doc-contents ">
+
+
+        <p>Clears the mission rules.</p>
 
 
 
@@ -5205,6 +5377,80 @@ package without rebooting.</p>
           <div class="doc-md-description">
             <p>Message with information about how long to
 keep the guest ports off.</p>
+          </div>
+        </li>
+    </ul>
+
+
+
+
+
+
+
+
+
+
+
+  <div class="doc doc-children">
+
+
+
+
+
+
+
+
+
+
+
+  </div>
+
+    </div>
+
+</div>
+
+<div class="doc doc-object doc-class">
+
+
+
+<h3 id="blueye.protocol.types.control.RunInstructionCtrl" class="doc doc-heading">
+<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>            <span class="doc doc-object-name doc-class-name">RunInstructionCtrl</span>
+
+
+</h3>
+
+
+    <div class="doc doc-contents ">
+
+
+        <p>Run a single instruction right away, outside any mission.</p>
+<p>Instructions that do not move the drone (camera, tilt, lights,
+laser, multibeam, tilt stabilization, CV model, annotation, cruise
+speed) run in any mission state, alongside a running mission.
+Instructions that move the drone (waypoint, go to home, transect,
+survey, depth set point, relative depth, go to surface or seabed,
+control mode, heading) run only while no mission is running, one at
+a time, and are rejected otherwise. A wait is rejected. The outcome
+is reported in InstructionResultTel with the same request_id.</p>
+
+
+<p><span class="doc-section-title">Attributes:</span></p>
+    <ul>
+        <li class="doc-section-item field-body">
+          <b><code><span title="blueye.protocol.types.control.RunInstructionCtrl.instruction">instruction</span></code></b>
+              (<code><a class="autorefs autorefs-internal" title="            Instruction (blueye.protocol.types.Instruction)" href="../mission_planning/#blueye.protocol.types.mission_planning.Instruction">Instruction</a></code>)
+          –
+          <div class="doc-md-description">
+            <p>Instruction to execute.</p>
+          </div>
+        </li>
+        <li class="doc-section-item field-body">
+          <b><code><span title="blueye.protocol.types.control.RunInstructionCtrl.request_id">request_id</span></code></b>
+              (<code><span title="int">int</span></code>)
+          –
+          <div class="doc-md-description">
+            <p>Client-chosen id, echoed in
+InstructionResultTel.</p>
           </div>
         </li>
     </ul>
