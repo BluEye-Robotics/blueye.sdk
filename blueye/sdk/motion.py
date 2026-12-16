@@ -550,3 +550,84 @@ class Motion:
         self._parent_drone._ctrl_client.set_weather_vaning_state(enable)
 
     weather_vaning_active = deprecated_property("is_weather_vaning_active", "enable_weather_vaning")
+
+    def is_auto_pilot_surge_yaw_active(self) -> Optional[bool]:
+        """Whether the mission autopilot steers the drone horizontally.
+
+        The drone switches this autopilot on while a mission instruction takes it to a waypoint
+        or to the pilot's position, and off when it gets there. It cannot be switched on from
+        the SDK, see [`disengage_auto_pilot`][blueye.sdk.motion.Motion.disengage_auto_pilot]
+        for switching it off.
+
+        Returns:
+            True while the autopilot controls surge and yaw, False if not. None if no telemetry
+            message has been received.
+        """
+        control_mode_tel = self._parent_drone.telemetry.get(blueye.protocol.ControlModeTel)
+        if control_mode_tel is None:
+            return None
+        return control_mode_tel.state.auto_pilot_surge_yaw
+
+    def is_auto_pilot_heave_active(self) -> Optional[bool]:
+        """Whether the mission autopilot moves the drone vertically.
+
+        The drone switches this autopilot on while a mission instruction takes it to a depth,
+        to the surface or to the seabed, and off when it gets there.
+
+        Returns:
+            True while the autopilot controls heave, False if not. None if no telemetry message
+            has been received.
+        """
+        control_mode_tel = self._parent_drone.telemetry.get(blueye.protocol.ControlModeTel)
+        if control_mode_tel is None:
+            return None
+        return control_mode_tel.state.auto_pilot_heave
+
+    def disengage_auto_pilot(self):
+        """Switch the mission autopilot off, to take over from a running mission.
+
+        Switches the surge and yaw autopilot and the heave autopilot off, with the messages the
+        Blueye app sends for it when the pilot breaks out of a mission. The drone stops following
+        the mission and answers to motion input again. No auto mode is switched on in their
+        place, so nothing holds the position or the depth.
+
+        The mission state stays `MISSION_STATE_RUNNING`, with the instruction that was
+        interrupted still the active one, and the drone does not go on with it by itself. To
+        resume, call [`pause`][blueye.sdk.mission.Mission.pause] and then
+        [`run`][blueye.sdk.mission.Mission.run]: `run` alone does nothing while the state is
+        running. To stop a mission and hold the position, use `pause` instead of this method.
+
+        The autopilot follows a mission and has nothing to follow without one, so there is no
+        method for switching it on.
+        """
+        self._parent_drone._ctrl_client.disable_mission_auto_pilot()
+
+    def get_reference(self) -> Optional[blueye.protocol.Reference]:
+        """Get the set points the drone's control system is working towards.
+
+        Returns:
+            A [`Reference`][blueye.protocol.types.message_formats.Reference] with the depth
+            (m) that auto depth holds, the altitude (m) that auto altitude holds, the heading
+            (degrees) that auto heading holds, and the surge, sway, heave and yaw input. The
+            heading is relative to the gyro, not to north. None if no telemetry message has
+            been received.
+        """
+        reference_tel = self._parent_drone.telemetry.get(blueye.protocol.ReferenceTel)
+        if reference_tel is None:
+            return None
+        return reference_tel.reference
+
+    def get_controller_health(self) -> Optional[blueye.protocol.ControllerHealth]:
+        """Get how well the depth and heading controllers keep up.
+
+        Returns:
+            A [`ControllerHealth`][blueye.protocol.types.message_formats.ControllerHealth] with
+            the depth error (m), the heading error (degrees), and the load of each controller
+            from 0 to 1. None if no telemetry message has been received.
+        """
+        controller_health_tel = self._parent_drone.telemetry.get(
+            blueye.protocol.ControllerHealthTel
+        )
+        if controller_health_tel is None:
+            return None
+        return controller_health_tel.controller_health

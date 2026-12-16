@@ -126,6 +126,26 @@ def test_get_status_returns_mission_status(mocked_drone):
     assert mocked_drone.mission.get_status() == mission_status
 
 
+def test_get_auto_pilot_reference_returns_none_on_missing_telemetry(mocked_drone):
+    mocked_drone.telemetry.get.return_value = None
+    assert mocked_drone.mission.get_auto_pilot_reference() is None
+    mocked_drone.telemetry.get.assert_called_once_with(bp.ReferenceAutoPilotTel)
+
+
+def test_get_auto_pilot_reference_returns_the_reference(mocked_drone):
+    reference = bp.ReferenceAutoPilot(
+        instruction_type=bp.InstructionType.INSTRUCTION_TYPE_GO_TO_WAYPOINT,
+        active_instruction_id=2,
+        horizontal_distance_to_target=33.5,
+        circle_of_acceptance=2.0,
+    )
+    mocked_drone.telemetry.get.return_value = bp.ReferenceAutoPilotTel(
+        reference_auto_pilot=reference
+    )
+
+    assert mocked_drone.mission.get_auto_pilot_reference() == reference
+
+
 def test_get_active_returns_active_mission(mocked_drone):
     mocked_drone._req_rep_client.get_active_mission.return_value = bp.GetMissionRep(
         mission=example_mission

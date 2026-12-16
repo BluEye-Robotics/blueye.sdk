@@ -90,6 +90,29 @@ A mission does not always end in `MISSION_STATE_COMPLETED`, so check the state `
 
 [`pause`][blueye.sdk.mission.Mission.pause] pauses a running mission, and [`run`][blueye.sdk.mission.Mission.run] resumes a paused or aborted one with the instruction that was interrupted. A completed mission cannot be run again, send it again instead. `wait_until_done` keeps waiting while the mission is paused, and takes a `timeout` for scripts that should give up. Another client can also load its own mission in place of yours. That passes through `MISSION_STATE_INACTIVE`, which ends the wait unless it comes and goes between two reads of the state. A script that must detect a replacement can give its mission a nonzero `mission_id` and compare it with `MissionStatus.id`, which the drone reports for the mission it holds.
 
+## Following and overriding the autopilot
+
+While an instruction moves the drone, the drone's mission autopilot steers it: one autopilot for surge and yaw on the way to a waypoint or to the pilot, and one for heave on the way to a depth. [`is_auto_pilot_surge_yaw_active`][blueye.sdk.motion.Motion.is_auto_pilot_surge_yaw_active] and [`is_auto_pilot_heave_active`][blueye.sdk.motion.Motion.is_auto_pilot_heave_active] say whether each one is on, and [`get_auto_pilot_reference`][blueye.sdk.mission.Mission.get_auto_pilot_reference] returns what the autopilot is steering towards:
+
+```python
+reference = d.mission.get_auto_pilot_reference()
+if reference is not None and d.motion.is_auto_pilot_surge_yaw_active():
+    print(
+        f"Instruction {reference.active_instruction_id}: "
+        f"{reference.horizontal_distance_to_target:.0f} m to go, "
+        f"about {reference.time_to_complete:.0f} s"
+    )
+```
+
+The drone updates the distance every 2 seconds, and keeps reporting the last reference after the mission has ended, so check the autopilot or the mission state as well.
+
+A script can take over from a running mission in two ways:
+
+- [`pause`][blueye.sdk.mission.Mission.pause] stops the mission and holds the position with station keeping. [`run`][blueye.sdk.mission.Mission.run] resumes it.
+- [`disengage_auto_pilot`][blueye.sdk.motion.Motion.disengage_auto_pilot] switches the autopilot off and nothing on, with the messages the Blueye app sends when the pilot breaks out of a mission. The drone answers to motion input again. The mission state stays `MISSION_STATE_RUNNING`, but the drone does not go on with the instruction until the mission is paused and run again.
+
+There is no method for switching the autopilot on, since it has nothing to follow outside a mission.
+
 ## Sensor requirements
 
 Some instructions need a sensor the drone may not have. The drone checks them when the mission starts and while it runs:

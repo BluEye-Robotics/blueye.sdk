@@ -413,6 +413,11 @@ class CtrlClient(threading.Thread):
         msg = blueye.protocol.WeatherVaningCtrl(state={"enabled": enabled})
         self._messages_to_send.put(msg)
 
+    def disable_mission_auto_pilot(self):
+        """Switch off the two autopilots that follow a mission: surge and yaw, and heave."""
+        self._messages_to_send.put(blueye.protocol.AutoPilotSurgeYawCtrl(state={"enabled": False}))
+        self._messages_to_send.put(blueye.protocol.AutoPilotHeaveCtrl(state={"enabled": False}))
+
     def set_recording_state(
         self,
         main_enabled: bool,

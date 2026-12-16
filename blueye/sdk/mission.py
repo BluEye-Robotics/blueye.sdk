@@ -643,6 +643,35 @@ class Mission:
         else:
             return msg.mission_status
 
+    def get_auto_pilot_reference(self) -> Optional[bp.ReferenceAutoPilot]:
+        """Get what the mission autopilot is steering towards.
+
+        The drone reports this twice a second once a mission has been loaded. It keeps
+        reporting the last values after the mission has ended or been cleared, so read it
+        together with the mission state.
+
+        Returns:
+            A [`ReferenceAutoPilot`][blueye.protocol.types.mission_planning.ReferenceAutoPilot],
+            or None if the drone has not reported one, which is the case until a mission has
+            been loaded. Its fields include:
+
+            - `active_instruction_id` and `instruction_type`: the instruction being carried
+              out, by the id [`prepare_new_mission`][blueye.sdk.mission.prepare_new_mission]
+              gave it.
+            - `horizontal_distance_to_target` (m), which the drone updates every 2 seconds,
+              and `circle_of_acceptance` (m).
+            - `course_to_target` (rad from north, -π to π) and `speed_over_ground` (m/s):
+              the course and speed the autopilot asks for, not the measured ones.
+            - `depth_set_point` (m), `depth_zero_reference`, `vertical_distance_to_target`
+              (m, positive when the target is below the drone) and `heave_velocity` (m/s,
+              the vertical speed the autopilot asks for).
+            - `time_to_complete` (s): the estimate for the instruction.
+        """
+        msg = self._parent_drone.telemetry.get(bp.ReferenceAutoPilotTel)
+        if msg is None:
+            return None
+        return msg.reference_auto_pilot
+
     def get_active(self) -> bp.Mission:
         """Get the current active mission.
 
