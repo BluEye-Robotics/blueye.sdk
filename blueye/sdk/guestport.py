@@ -1,8 +1,9 @@
 import logging
+import math
 import time
 import warnings
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 
 import blueye.protocol as bp
 from packaging import version
@@ -644,6 +645,391 @@ class SkidServo(Peripheral):
             return telemetry_msg.set_point
 
 
+@dataclass(frozen=True)
+class MultibeamLimits:
+    """What one multibeam sonar model accepts in its configuration.
+
+    The values are the ones the Blueye app holds its settings page to.
+    """
+
+    dual_frequency: bool
+    """Whether the sonar has a high frequency mode next to the low one."""
+    low_frequency_range: Tuple[float, float]
+    """Shortest and longest range in metres in low frequency mode."""
+    high_frequency_range: Tuple[float, float]
+    """Shortest and longest range in metres in high frequency mode.
+
+    The same as `low_frequency_range` on a sonar with one frequency."""
+    beams: Tuple[bp.MultibeamConfig.MaximumNumberOfBeams, ...]
+    """The beam counts the sonar can be limited to, lowest first."""
+    gain_boost: bool
+    """Whether the sonar has gain boost, which only the Blueprint Subsea sonars do."""
+
+    def range_for(self, frequency_mode: bp.MultibeamFrequencyMode) -> Tuple[float, float]:
+        """Shortest and longest range in metres for a frequency mode.
+
+        Args:
+            frequency_mode (bp.MultibeamFrequencyMode): The frequency mode.
+
+        Returns:
+            The limits of the high frequency mode for `MULTIBEAM_FREQUENCY_MODE_HIGH_FREQUENCY`,
+            and of the low frequency mode for every other value.
+        """
+        if frequency_mode == bp.MultibeamFrequencyMode.MULTIBEAM_FREQUENCY_MODE_HIGH_FREQUENCY:
+            return self.high_frequency_range
+        return self.low_frequency_range
+
+
+_BEAMS = bp.MultibeamConfig.MaximumNumberOfBeams
+
+
+def _oculus(low: Tuple[float, float], high: Optional[Tuple[float, float]], *beams):
+    return MultibeamLimits(high is not None, low, high or low, beams, gain_boost=True)
+
+
+def _gemini(low: Tuple[float, float], *beams):
+    return MultibeamLimits(False, low, low, beams, gain_boost=False)
+
+
+MULTIBEAM_LIMITS: Dict[bp.GuestPortDeviceID, MultibeamLimits] = {
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEPRINT_SUBSEA_OCULUS_M750D: _oculus(
+        (0.1, 120),
+        (0.1, 40),
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_256,
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_512,
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEPRINT_SUBSEA_OCULUS_M1200D: _oculus(
+        (0.1, 40),
+        (0.1, 10),
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_256,
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_512,
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEPRINT_SUBSEA_OCULUS_M3000D: _oculus(
+        (0.1, 30),
+        (0.1, 5),
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_256,
+        _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_512,
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEPRINT_SUBSEA_OCULUS_C550D: _oculus(
+        (0.2, 100), (0.2, 30), _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_256
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_BLUEPRINT_SUBSEA_OCULUS_M370S: _oculus(
+        (0.2, 200), None, _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_256
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_TRITECH_GEMINI_720IM: _gemini(
+        (0.2, 50), _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_128
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_TRITECH_GEMINI_720IK: _gemini(
+        (0.1, 120), _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_512
+    ),
+    bp.GuestPortDeviceID.GUEST_PORT_DEVICE_ID_TRITECH_GEMINI_MICRON: _gemini(
+        (1.0, 50), _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_128
+    ),
+}
+"""Configuration limits for each multibeam sonar the drone supports, by guest port device ID."""
+
+
+class Multibeam(Peripheral):
+    """
+    Represents a multibeam sonar connected to a guest port on the Blueye drone.
+
+    Covers the Blueprint Subsea Oculus M750d, M1200d, M3000d, C550d and M370s and the Tritech
+    Gemini 720im, 720ik and Micron. The sonar is off until it is activated, and
+    [`limits`][blueye.sdk.guestport.Multibeam.limits] holds what the connected model accepts.
+    """
+
+    # How long a configuration sent from this object counts over the reported one. The drone
+    # publishes the configuration when it changes, so right after a command the report can
+    # predate it, and a second change built on that report would undo the first.
+    _COMMAND_WINDOW = 2.0
+
+    _CONFIG_FIELDS = (
+        "frequency_mode",
+        "ping_rate",
+        "gamma_correction",
+        "gain_assist",
+        "gain_boost",
+        "maximum_number_of_beams",
+        "range_",
+        "gain",
+        "salinity",
+        "bandwidth_limit",
+    )
+
+    def __init__(
+        self, parent_drone: "Drone", port_number: bp.GuestPortNumber, device: bp.GuestPortDevice
+    ):
+        """Initialize the Multibeam class.
+
+        Args:
+            parent_drone (Drone): The parent drone instance.
+            port_number (bp.GuestPortNumber): The guest port number.
+            device (bp.GuestPortDevice): The guest port device.
+        """
+        Peripheral.__init__(self, parent_drone, port_number, device)
+        self.limits: MultibeamLimits = MULTIBEAM_LIMITS[device.device_id]
+        """The configuration limits of the connected sonar model."""
+        self._commanded_config: Optional[bp.MultibeamConfig] = None
+        self._config_commanded_at: Optional[float] = None
+
+    def get_default_config(self) -> bp.MultibeamConfig:
+        """Get the configuration the Blueye app starts a sonar of this model with.
+
+        Low frequency, 3 m range, normal ping rate, no gain, gamma correction 0.5, the highest
+        beam count the model has up to 512, salt water and a 10 Mbit/s bandwidth limit.
+
+        Returns:
+            A new configuration message, which can be changed and passed to
+            [`activate`][blueye.sdk.guestport.Multibeam.activate].
+        """
+        return self._clamp(
+            bp.MultibeamConfig(
+                frequency_mode=bp.MultibeamFrequencyMode.MULTIBEAM_FREQUENCY_MODE_LOW_FREQUENCY,
+                ping_rate=bp.MultibeamConfig.PingRate.PING_RATE_NORMAL,
+                gamma_correction=0.5,
+                maximum_number_of_beams=_BEAMS.MAXIMUM_NUMBER_OF_BEAMS_MAX_512,
+                range_=3.0,
+                gain=0.0,
+                salinity=37.5,
+                bandwidth_limit=10,
+            )
+        )
+
+    def _clamp(self, config: bp.MultibeamConfig) -> bp.MultibeamConfig:
+        """A copy of a configuration held to what the connected sonar accepts."""
+        Mode = bp.MultibeamFrequencyMode
+        clamped = bp.MultibeamConfig(config)
+        for name in ("range_", "gain", "gamma_correction", "salinity"):
+            if math.isnan(getattr(clamped, name)):
+                raise ValueError(f"The multibeam {name.rstrip('_')} cannot be NaN")
+
+        if clamped.frequency_mode == Mode.MULTIBEAM_FREQUENCY_MODE_UNSPECIFIED or (
+            clamped.frequency_mode == Mode.MULTIBEAM_FREQUENCY_MODE_HIGH_FREQUENCY
+            and not self.limits.dual_frequency
+        ):
+            clamped.frequency_mode = Mode.MULTIBEAM_FREQUENCY_MODE_LOW_FREQUENCY
+        if clamped.ping_rate == bp.MultibeamConfig.PingRate.PING_RATE_UNSPECIFIED:
+            clamped.ping_rate = bp.MultibeamConfig.PingRate.PING_RATE_NORMAL
+
+        shortest, longest = self.limits.range_for(clamped.frequency_mode)
+        clamped.range_ = min(max(clamped.range_, shortest), longest)
+        clamped.gain = min(max(clamped.gain, 0.0), 1.0)
+        clamped.gamma_correction = min(max(clamped.gamma_correction, 0.0), 1.0)
+        clamped.salinity = max(clamped.salinity, 0.0)
+        clamped.bandwidth_limit = min(clamped.bandwidth_limit, 255)
+
+        beams = self.limits.beams
+        if clamped.maximum_number_of_beams == _BEAMS.MAXIMUM_NUMBER_OF_BEAMS_UNSPECIFIED:
+            clamped.maximum_number_of_beams = beams[-1]
+        else:
+            clamped.maximum_number_of_beams = min(
+                max(clamped.maximum_number_of_beams, beams[0]), beams[-1]
+            )
+        if not self.limits.gain_boost:
+            clamped.gain_boost = False
+        clamped.device_id = self.device_id
+
+        changed = [
+            f"{name.rstrip('_')} {getattr(config, name)!r} to {getattr(clamped, name)!r}"
+            for name in self._CONFIG_FIELDS
+            if getattr(config, name) != getattr(clamped, name)
+        ]
+        if changed:
+            logger.info(f"Multibeam configuration held to what {self.name} accepts: {changed}")
+        return clamped
+
+    def _base_config(self) -> bp.MultibeamConfig:
+        """The configuration a change starts from.
+
+        What this object sent in the last two seconds, else what the drone reports, else what
+        this object sent last, else the default.
+        """
+        fresh = (
+            self._config_commanded_at is not None
+            and time.monotonic() - self._config_commanded_at < self._COMMAND_WINDOW
+        )
+        if fresh:
+            return self._commanded_config
+        reported = self.get_config()
+        if reported is not None:
+            return reported
+        if self._commanded_config is not None:
+            return self._commanded_config
+        return self.get_default_config()
+
+    def _remember(self, config: bp.MultibeamConfig):
+        # A copy, so that the caller changing the message it got back changes nothing here
+        self._commanded_config = bp.MultibeamConfig(config)
+        self._config_commanded_at = time.monotonic()
+
+    def activate(self, config: Optional[bp.MultibeamConfig] = None):
+        """Start the sonar.
+
+        A sonar that is already running keeps running. The drone takes the configuration of
+        an activation only when it starts the sonar, so the configuration is sent as a change
+        as well, which is what reaches a sonar that was running.
+
+        Args:
+            config (bp.MultibeamConfig, optional): The configuration to start with. Left out,
+                the sonar starts with the configuration the drone last reported, or with
+                [`get_default_config`][blueye.sdk.guestport.Multibeam.get_default_config] if it
+                has not reported one. Values outside what the connected sonar accepts are
+                held to [`limits`][blueye.sdk.guestport.Multibeam.limits].
+
+        Raises:
+            ValueError: If the range, gain, gamma correction or salinity is NaN.
+        """
+        config = self._clamp(config if config is not None else self._base_config())
+        self._remember(config)
+        self.parent_drone._ctrl_client.activate_multibeam(config)
+        self.parent_drone._ctrl_client.set_multibeam_config(config)
+
+    def deactivate(self):
+        """Stop the sonar. A multibeam recording that is running stops with it."""
+        self.parent_drone._ctrl_client.deactivate_multibeam()
+
+    def set_config(self, **fields: Any) -> bp.MultibeamConfig:
+        """Change the configuration of the sonar.
+
+        Only the fields that are passed change. The others keep the value the drone last
+        reported, or the value sent from this object in the last two seconds, since the drone
+        reports a new configuration only after it has taken effect.
+
+        Args:
+            **fields: Fields of `blueye.protocol.MultibeamConfig`: `frequency_mode`,
+                `ping_rate`, `gamma_correction` (0..1), `gain_assist`, `gain_boost`,
+                `maximum_number_of_beams`, `range_` in metres (`range` is accepted as well),
+                `gain` (0..1), `salinity` in parts per thousand and `bandwidth_limit` in
+                Mbit/s. Values outside what the connected sonar accepts are held to
+                [`limits`][blueye.sdk.guestport.Multibeam.limits]: the range to the limits
+                of the frequency mode, the beam count to the counts the model has, high
+                frequency to low on a sonar with one frequency, and gain boost to off on a
+                Tritech sonar.
+
+        Returns:
+            The configuration that was sent, after the limits were applied.
+
+        Raises:
+            TypeError: If a keyword is not a configuration field.
+            ValueError: If the range, gain, gamma correction or salinity is NaN.
+        """
+        if "range" in fields:
+            if "range_" in fields:
+                raise TypeError("Pass either range or range_, not both")
+            fields["range_"] = fields.pop("range")
+        unknown = sorted(set(fields) - set(self._CONFIG_FIELDS))
+        if unknown:
+            raise TypeError(
+                f"Not a multibeam configuration field: {', '.join(unknown)}. The fields are "
+                f"{', '.join(self._CONFIG_FIELDS)}"
+            )
+        config = bp.MultibeamConfig(self._base_config())
+        for name, value in fields.items():
+            setattr(config, name, value)
+        config = self._clamp(config)
+        self._remember(config)
+        self.parent_drone._ctrl_client.set_multibeam_config(config)
+        return config
+
+    def get_config(self) -> Optional[bp.MultibeamConfig]:
+        """Get the configuration the sonar runs with, as the drone reports it.
+
+        Returns:
+            The configuration, or None if the drone has not reported one.
+        """
+        telemetry_msg = self.parent_drone.telemetry.get(bp.MultibeamConfigTel)
+        if telemetry_msg is None:
+            return None
+        return telemetry_msg.config
+
+    def get_discovery(self) -> Optional[bp.MultibeamDiscovery]:
+        """Get what the drone knows about the sonar on its network.
+
+        The message carries whether the sonar driver is enabled, the sonar's IP address,
+        serial number and firmware version, and its error flags: overheating, out of water
+        (Tritech) and `connected_to_another_client`, which is set while another computer has
+        taken the sonar and `connected_ip` then names it.
+
+        Returns:
+            The discovery message, or None if the drone has not reported one.
+        """
+        telemetry_msg = self.parent_drone.telemetry.get(bp.MultibeamDiscoveryTel)
+        if telemetry_msg is None:
+            return None
+        return telemetry_msg.discovery
+
+    def is_enabled(self) -> Optional[bool]:
+        """Check whether the sonar is running.
+
+        The drone reports the sonar as enabled while its connection to the sonar is up, so
+        this turns true a moment after
+        [`activate`][blueye.sdk.guestport.Multibeam.activate], once the sonar has answered.
+
+        Returns:
+            True while the drone has the sonar running, False while it has not, or None if
+            the drone has not reported the sonar.
+        """
+        discovery = self.get_discovery()
+        if discovery is None:
+            return None
+        return discovery.enabled
+
+    def is_recording(self) -> Optional[bool]:
+        """Check whether the drone is recording the sonar.
+
+        Returns:
+            True while a multibeam recording runs, False while none does, or None if the drone
+            has not reported its recording state.
+        """
+        record_state_tel = self.parent_drone.telemetry.get(bp.RecordStateTel)
+        if record_state_tel is None:
+            return None
+        return record_state_tel.record_state.multibeam_is_recording
+
+    def get_color_filter(self) -> Optional[bytes]:
+        """Get the colour palette the drone renders the sonar image with.
+
+        The X3 Ultra and X7 render the sonar image and stream it, see
+        [Live video streams](../../../video/streams.md). The palette is a lookup table from
+        echo intensity to colour: 768 bytes, a red, a green and a blue byte for each of the
+        256 intensities.
+
+        Returns:
+            The palette, or None while none is set and the image is greyscale.
+
+        Raises:
+            RuntimeError: If the connected drone is running a Blunux version older than 5.2.
+        """
+        self.parent_drone._verify_required_blunux_version("5.2")
+        rgb = self.parent_drone._req_rep_client.get_multibeam_color_filter().rgb
+        return rgb if rgb else None
+
+    def set_color_filter(self, rgb: bytes):
+        """Set the colour palette the drone renders the sonar image with.
+
+        The drone keeps the palette in memory until it restarts, and every client that watches
+        the sonar stream sees it. A palette cannot be removed again: the drone ignores an empty
+        one, so go back to greyscale by setting a palette where the three bytes of each
+        intensity are equal. The ping data in `MultibeamPingTel` and in multibeam recordings is
+        not changed by it.
+
+        Args:
+            rgb (bytes): 768 bytes: a red, a green and a blue byte for each of the 256 echo
+                intensities, weakest echo first.
+
+        Raises:
+            ValueError: If the palette is not 768 bytes long.
+            RuntimeError: If the connected drone is running a Blunux version older than 5.2.
+        """
+        self.parent_drone._verify_required_blunux_version("5.2")
+        rgb = bytes(rgb)
+        if len(rgb) != 768:
+            raise ValueError(
+                f"The palette must be 768 bytes, 256 red, green and blue triplets, got {len(rgb)}"
+            )
+        self.parent_drone._req_rep_client.set_multibeam_color_filter(rgb)
+
+
 def device_to_peripheral(
     parent_drone: "Drone", port_number: bp.GuestPortNumber, device: bp.GuestPortDevice
 ) -> Peripheral:
@@ -683,6 +1069,8 @@ def device_to_peripheral(
         peripheral = GenericServo(parent_drone, port_number, device)
     elif device.device_id in SkidServo._ANGLE_LIMITS:
         peripheral = SkidServo(parent_drone, port_number, device)
+    elif device.device_id in MULTIBEAM_LIMITS:
+        peripheral = Multibeam(parent_drone, port_number, device)
     else:
         peripheral = Peripheral(parent_drone, port_number, device)
     return peripheral

@@ -10,7 +10,9 @@ from blueye.sdk.guestport import (
     Gripper,
     GuestPortCamera,
     GuestPortLight,
+    MULTIBEAM_LIMITS,
     Laser,
+    Multibeam,
     Peripheral,
     SkidServo,
 )
@@ -474,7 +476,15 @@ def _light_info():
 def test_peripheral_attributes_are_none_before_discovery(mocked_drone):
     assert mocked_drone.peripherals is None
     assert mocked_drone.get_guest_ports() is None
-    for name in ("external_camera", "external_light", "gripper", "laser", "servo", "skid_servo"):
+    for name in (
+        "external_camera",
+        "external_light",
+        "gripper",
+        "laser",
+        "servo",
+        "skid_servo",
+        "multibeam",
+    ):
         assert getattr(mocked_drone, name) is None
 
 
@@ -718,7 +728,7 @@ MAPPED_DEVICES = [
         SkidServo,
         "skid_servo",
     ),
-]
+] + [(device_id, Multibeam, "multibeam") for device_id in MULTIBEAM_LIMITS]
 
 
 @pytest.mark.parametrize(

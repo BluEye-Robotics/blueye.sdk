@@ -535,6 +535,26 @@ class CtrlClient(threading.Thread):
         msg = blueye.protocol.MultibeamServoCtrl(servo={"angle": angle})
         self._messages_to_send.put(msg)
 
+    def activate_multibeam(self, config: blueye.protocol.MultibeamConfig) -> None:
+        """Start the multibeam sonar with a configuration.
+
+        Args:
+            config (blueye.protocol.MultibeamConfig): The configuration the sonar starts with.
+        """
+        self._messages_to_send.put(blueye.protocol.ActivateMultibeamCtrl(config=config))
+
+    def deactivate_multibeam(self) -> None:
+        """Stop the multibeam sonar."""
+        self._messages_to_send.put(blueye.protocol.DeactivateMultibeamCtrl())
+
+    def set_multibeam_config(self, config: blueye.protocol.MultibeamConfig) -> None:
+        """Change the configuration of a running multibeam sonar.
+
+        Args:
+            config (blueye.protocol.MultibeamConfig): The new configuration.
+        """
+        self._messages_to_send.put(blueye.protocol.SetMultibeamConfigCtrl(config=config))
+
     def set_generic_servo_position(
         self, position: float, gp_number: blueye.protocol.GuestPortNumber
     ) -> None:
@@ -889,6 +909,41 @@ class ReqRepClient(threading.Thread):
         message_type = self._parse_type_to_string(msg)
         request = blueye.protocol.GetTelemetryReq(message_type=message_type)
         return self._send_request_get_response(request, blueye.protocol.GetTelemetryRep, timeout)
+
+    def get_multibeam_color_filter(
+        self, timeout: float = 0.5
+    ) -> blueye.protocol.MultibeamColorFilter:
+        """Get the colour palette the drone renders the sonar image with.
+
+        Args:
+            timeout (float, optional): The timeout for the response.
+
+        Returns:
+            The colour filter.
+        """
+        response = self._send_request_get_response(
+            blueye.protocol.GetMultibeamColorFilterReq(),
+            blueye.protocol.GetMultibeamColorFilterRep,
+            timeout,
+        )
+        return response.color_filter
+
+    def set_multibeam_color_filter(
+        self, rgb: bytes, timeout: float = 0.5
+    ) -> blueye.protocol.SetMultibeamColorFilterRep:
+        """Set the colour palette the drone renders the sonar image with.
+
+        Args:
+            rgb (bytes): The palette as consecutive red, green and blue bytes.
+            timeout (float, optional): The timeout for the response.
+
+        Returns:
+            The response message.
+        """
+        request = blueye.protocol.SetMultibeamColorFilterReq(color_filter={"rgb": rgb})
+        return self._send_request_get_response(
+            request, blueye.protocol.SetMultibeamColorFilterRep, timeout
+        )
 
     def get_active_mission(self, timeout: float = 0.05) -> blueye.protocol.GetMissionRep:
         """Get the active mission from the drone"""

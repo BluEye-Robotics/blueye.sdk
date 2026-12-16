@@ -38,7 +38,7 @@ with Drone(connect_as_observer=True) as drone:
 
 ## Multibeam sonar stream
 
-On the X3 Ultra and X7 with a multibeam connected, the drone renders the sonar image and streams it as H.264 at port 8556. It shows the sonar while the multibeam is running and black frames while it is not. The SDK has no method to start the multibeam, so start it from the Blueye app. The colours follow the palette last selected in the app, greyscale until one is.
+On the X3 Ultra and X7 with a multibeam connected, the drone renders the sonar image and streams it as H.264 at port 8556. It shows the sonar while the multibeam is running and black frames while it is not. Start it with [`drone.multibeam.activate()`][blueye.sdk.guestport.Multibeam.activate] or from the Blueye app. The colours follow the palette last set, from the app or with [`set_color_filter`][blueye.sdk.guestport.Multibeam.set_color_filter], and are greyscale until one is. See [Multibeam sonar](../multibeam.md).
 
 ## OpenCV
 
