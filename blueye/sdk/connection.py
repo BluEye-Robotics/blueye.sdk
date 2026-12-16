@@ -457,11 +457,16 @@ class CtrlClient(threading.Thread):
         main_enabled: bool,
         guestport_enabled: bool,
         multibeam_enabled: Optional[bool] = None,
+        storage_location: blueye.protocol.StorageLocation = (
+            blueye.protocol.StorageLocation.STORAGE_LOCATION_UNSPECIFIED
+        ),
     ):
         """Set the recording state of every recorder at once.
 
         The drone applies all three flags from one `RecordCtrl`, so a recorder left out of the
         message is stopped. Pass the current state of the recorders that should not change.
+        The storage location applies to the recorders this message starts; one that is
+        already recording stays where it is.
 
         Args:
             main_enabled (bool): Whether the main camera records.
@@ -469,6 +474,9 @@ class CtrlClient(threading.Thread):
             multibeam_enabled (bool, optional): Whether the multibeam records. Left out, the
                 state the drone last reported in `RecordStateTel` is kept, or off if the drone
                 has not reported one.
+            storage_location (blueye.protocol.StorageLocation, optional): Where the recorders
+                that start write their files. The drone takes unspecified as its internal
+                storage, and ignores the field before Blunux 4.6.
         """
         if multibeam_enabled is None:
             record_state_tel = self._parent_drone.telemetry.get(blueye.protocol.RecordStateTel)
@@ -481,13 +489,30 @@ class CtrlClient(threading.Thread):
                 "main": main_enabled,
                 "guestport": guestport_enabled,
                 "multibeam": multibeam_enabled,
-            }
+            },
+            storage_location=storage_location,
         )
         self._messages_to_send.put(msg)
 
-    def take_still_picture(self):
-        """Take a still picture."""
-        msg = blueye.protocol.TakePictureCtrl()
+    def take_still_picture(
+        self,
+        storage_location: blueye.protocol.StorageLocation = (
+            blueye.protocol.StorageLocation.STORAGE_LOCATION_UNSPECIFIED
+        ),
+    ):
+        """Take a still picture.
+
+        Args:
+            storage_location (blueye.protocol.StorageLocation, optional): Where the drone
+                writes the picture. It takes unspecified as its internal storage, and ignores
+                the field before Blunux 4.6.
+        """
+        msg = blueye.protocol.TakePictureCtrl(storage_location=storage_location)
+        self._messages_to_send.put(msg)
+
+    def format_removable_storage_device(self):
+        """Format the USB drive on the drone, which deletes everything on it."""
+        msg = blueye.protocol.FormatRemovableStorageDeviceCtrl()
         self._messages_to_send.put(msg)
 
     def set_gripper_velocities(self, grip: float, rotation: float):
@@ -982,6 +1007,43 @@ class ReqRepClient(threading.Thread):
         request = blueye.protocol.SetMultibeamColorFilterReq(color_filter={"rgb": rgb})
         return self._send_request_get_response(
             request, blueye.protocol.SetMultibeamColorFilterRep, timeout
+        )
+
+    def get_persistent_storage_settings(
+        self, timeout: float = 0.5
+    ) -> blueye.protocol.PersistentStorageSettings:
+        """Get the settings for which kinds of data the drone writes to its storage.
+
+        Args:
+            timeout (float, optional): The timeout for the response.
+
+        Returns:
+            The settings the drone started with.
+        """
+        response = self._send_request_get_response(
+            blueye.protocol.GetPersistentStorageSettingsReq(),
+            blueye.protocol.GetPersistentStorageSettingsRep,
+            timeout,
+        )
+        return response.persistent_storage_settings
+
+    def set_persistent_storage_settings(
+        self, settings: blueye.protocol.PersistentStorageSettings, timeout: float = 0.5
+    ) -> blueye.protocol.SetPersistentStorageSettingsRep:
+        """Set which kinds of data the drone writes to its storage, from its next start.
+
+        Args:
+            settings (blueye.protocol.PersistentStorageSettings): Every setting.
+            timeout (float, optional): The timeout for the response.
+
+        Returns:
+            The response message, with `success` false if the drone could not store them.
+        """
+        request = blueye.protocol.SetPersistentStorageSettingsReq(
+            persistent_storage_settings=settings
+        )
+        return self._send_request_get_response(
+            request, blueye.protocol.SetPersistentStorageSettingsRep, timeout
         )
 
     def get_active_mission(self, timeout: float = 0.05) -> blueye.protocol.GetMissionRep:

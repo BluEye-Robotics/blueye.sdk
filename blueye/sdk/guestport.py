@@ -986,6 +986,34 @@ class Multibeam(Peripheral):
             return None
         return record_state_tel.record_state.multibeam_is_recording
 
+    def get_recording_storage_location(self) -> Optional[bp.StorageLocation]:
+        """Get where the drone writes the current sonar recording.
+
+        Needs Blunux 4.6. Older drones record to their internal storage and report
+        unspecified.
+
+        Returns:
+            `STORAGE_LOCATION_INTERNAL` or `STORAGE_LOCATION_REMOVABLE` while a multibeam
+            recording runs, `STORAGE_LOCATION_UNSPECIFIED` while none does, or None if the
+            drone has not reported its recording state.
+        """
+        record_state_tel = self.parent_drone.telemetry.get(bp.RecordStateTel)
+        if record_state_tel is None:
+            return None
+        return record_state_tel.record_state.multibeam_storage_location
+
+    def get_recording_fps(self) -> Optional[float]:
+        """Get the ping rate of the sonar recording.
+
+        Returns:
+            The pings per second of the current recording, -1 while none runs, or None if
+            the drone has not reported its recording state.
+        """
+        record_state_tel = self.parent_drone.telemetry.get(bp.RecordStateTel)
+        if record_state_tel is None:
+            return None
+        return record_state_tel.record_state.multibeam_fps
+
     def add_ping_callback(
         self,
         callback: Callable[[str, bp.MultibeamPingTel], None],

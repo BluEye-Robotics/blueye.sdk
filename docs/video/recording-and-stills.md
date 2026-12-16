@@ -47,6 +47,19 @@ myDrone.camera.take_picture()
 
 Pictures get EXIF GPS tags when the drone has a position. [`set_bitrate_still_picture`][blueye.sdk.camera.Camera.set_bitrate_still_picture] sets the bitrate of the still picture stream they are taken from.
 
+## Where the files go
+
+From Blunux 4.6 a drone with the USB storage device on a guest port can write videos, pictures and multibeam recordings to a USB drive. `set_recording` and `take_picture` choose the way the Blueye app does: the location of a recording that is already running, else the drive when it is ready and has more than 250 MiB free, else the internal storage. Pass `storage_location` to decide yourself:
+
+```python
+import blueye.protocol as bp
+
+myDrone.camera.set_recording(True, storage_location=bp.StorageLocation.STORAGE_LOCATION_INTERNAL)
+myDrone.camera.take_picture(storage_location=bp.StorageLocation.STORAGE_LOCATION_REMOVABLE)
+```
+
+The location applies when a recorder starts. A camera that is already recording stays where it is, so a guest port camera started later can end up on another storage than the main camera. When the removable location is asked for and no drive is mounted, the drone writes to its internal storage and says nothing; the SDK logs a warning if the drone has not reported a ready drive. [`get_recording_storage_location`][blueye.sdk.camera.Camera.get_recording_storage_location] tells where the running recording went, and [`get_recording_fps`][blueye.sdk.camera.Camera.get_recording_fps] the frame rate the drone measures. [Storage](../storage.md) covers free space, the drive and formatting it.
+
 ## Storage settings
 
-The drone's storage settings in the Blueye app have switches for videos, images, the multibeam and the dive log. With videos off the drone never starts a recording, and with images off it drops the picture, in both cases without a word to the client. `set_recording(True)` and `take_picture()` raise `RuntimeError` when the matching switch is off. The SDK reads the switches when it connects, and reads them again before refusing, so a switch turned on after connecting is picked up; a switch turned off after connecting is not, and the command is sent as before. Wrapping the request that changes the settings is tracked in [#252](https://github.com/BluEye-Robotics/blueye.sdk/issues/252).
+The drone's storage settings in the Blueye app have switches for videos, images, the multibeam and the dive log. With videos off the drone never starts a recording, and with images off it drops the picture, in both cases without a word to the client. `set_recording(True)` and `take_picture()` raise `RuntimeError` when the matching switch is off. The SDK reads the switches when it connects, and reads them again before refusing, so a switch turned on after connecting is picked up; a switch turned off after connecting is not, and the command is sent as before. [`get_persistent_settings`][blueye.sdk.storage.Storage.get_persistent_settings] and [`set_persistent_settings`][blueye.sdk.storage.Storage.set_persistent_settings] read and change the switches, see [Storage](../storage.md#storage-settings).

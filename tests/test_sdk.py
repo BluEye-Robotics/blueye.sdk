@@ -279,6 +279,9 @@ def test_altitude_is_correct_on_valid_readings(mocked_drone):
     assert mocked_drone.get_altitude() == 10.5
 
 
+UNSPECIFIED_LOCATION = bp.StorageLocation.STORAGE_LOCATION_UNSPECIFIED
+
+
 def _seed_record_state(drone, main=False, guestport=False, multibeam=False):
     record_state_tel = bp.RecordStateTel(
         record_state={
@@ -296,7 +299,9 @@ def test_gp_cam_recording(mocked_drone):
     mocked_drone.gp_cam = Camera(mocked_drone, is_guestport_camera=True)
     _seed_record_state(mocked_drone)
     mocked_drone.gp_cam.set_recording(True)
-    mocked_drone._ctrl_client.set_recording_state.assert_called_with(False, True, False)
+    mocked_drone._ctrl_client.set_recording_state.assert_called_with(
+        False, True, False, storage_location=UNSPECIFIED_LOCATION
+    )
 
 
 DRONE_INFO_URL = "http://192.168.1.101/diagnostics/drone_info"
@@ -343,7 +348,9 @@ class TestStorageSettings:
         mocked_drone._update_drone_info()
         _seed_record_state(mocked_drone, main=True)
         mocked_drone.camera.set_recording(False)
-        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(False, False, False)
+        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(
+            False, False, False, storage_location=UNSPECIFIED_LOCATION
+        )
 
     def test_take_picture_refuses_when_images_are_off(self, mocked_drone, requests_mock):
         requests_mock.get(DRONE_INFO_URL, json=self._drone_info(images=False))
@@ -358,7 +365,9 @@ class TestStorageSettings:
         requests_mock.get(DRONE_INFO_URL, json=self._drone_info(videos=True))
         _seed_record_state(mocked_drone)
         mocked_drone.camera.set_recording(True)
-        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(True, False, False)
+        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(
+            True, False, False, storage_location=UNSPECIFIED_LOCATION
+        )
         assert mocked_drone._storage_settings["videos"] is True
 
     def test_an_enabled_flag_is_not_fetched_again(self, mocked_drone, requests_mock):
@@ -410,14 +419,18 @@ class TestRecordingKeepsTheOtherRecorders:
     def test_main_camera_keeps_a_multibeam_recording(self, mocked_drone, start):
         _seed_record_state(mocked_drone, main=not start, guestport=False, multibeam=True)
         mocked_drone.camera.set_recording(start)
-        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(start, False, True)
+        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(
+            start, False, True, storage_location=UNSPECIFIED_LOCATION
+        )
 
     @pytest.mark.parametrize("start", [True, False])
     def test_guestport_camera_keeps_main_and_multibeam(self, mocked_drone, start):
         gp_cam = Camera(mocked_drone, is_guestport_camera=True)
         _seed_record_state(mocked_drone, main=True, guestport=not start, multibeam=True)
         gp_cam.set_recording(start)
-        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(True, start, True)
+        mocked_drone._ctrl_client.set_recording_state.assert_called_once_with(
+            True, start, True, storage_location=UNSPECIFIED_LOCATION
+        )
 
     def test_without_record_state_nothing_is_sent(self, mocked_drone, caplog):
         mocked_drone._req_rep_client.get_telemetry_msg.return_value = bp.GetTelemetryRep()
