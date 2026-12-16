@@ -5,17 +5,35 @@ The SDK supports creating and running missions on the drone using the [`mission`
 ## Creating a mission
 As an example we will create a mission that goes to the seabed, takes a picture with the main camera, and returns to the surface.
 
-First we define the instructions we want to use. The available instructions are outlined in the [`Instruction`][blueye.protocol.types.mission_planning.Instruction] class.
+First we define the instructions we want to use. The [`blueye.sdk.mission`][blueye.sdk.mission] module has a helper for each kind of instruction:
 
 ```python
 import blueye.protocol as bp
+from blueye.sdk.mission import (
+    create_camera_instruction,
+    create_go_to_seabed_instruction,
+    create_go_to_surface_instruction,
+)
 
-go_to_seabed = bp.Instruction(go_to_seabed_command={"desired_speed": 0.3})
-take_picture = bp.Instruction(camera_command={
-    "camera_action": bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO
-})
-go_to_surface = bp.Instruction(go_to_surface_command={"desired_speed": 0.3})
+go_to_seabed = create_go_to_seabed_instruction()
+take_picture = create_camera_instruction(bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO)
+go_to_surface = create_go_to_surface_instruction()
 ```
+
+| Helper | The drone |
+| --- | --- |
+| [`create_waypoint_instruction`][blueye.sdk.mission.create_waypoint_instruction] | Goes to a position, and to a depth or a height above the seabed on the way when one is given. |
+| [`create_depth_instruction`][blueye.sdk.mission.create_depth_instruction] | Goes to a depth, or to a height above the seabed. |
+| [`create_go_to_surface_instruction`][blueye.sdk.mission.create_go_to_surface_instruction] | Goes to the surface. |
+| [`create_go_to_seabed_instruction`][blueye.sdk.mission.create_go_to_seabed_instruction] | Goes down to the seabed. |
+| [`create_go_to_home_instruction`][blueye.sdk.mission.create_go_to_home_instruction] | Goes to the pilot's position, see [Go to home](#go-to-home). |
+| [`create_wait_instruction`][blueye.sdk.mission.create_wait_instruction] | Waits a number of seconds. |
+| [`create_camera_instruction`][blueye.sdk.mission.create_camera_instruction] | Takes a picture, takes pictures at an interval in time or distance, or starts or stops a recording. |
+| [`create_tilt_camera_instruction`][blueye.sdk.mission.create_tilt_camera_instruction] | Tilts the main camera. |
+| [`create_tilt_multibeam_instruction`][blueye.sdk.mission.create_tilt_multibeam_instruction] | Tilts the multibeam sonar with its servo. |
+| [`create_control_mode_instruction`][blueye.sdk.mission.create_control_mode_instruction] | Switches auto depth, auto altitude, auto heading or station keeping on or off. |
+
+Each helper returns an [`Instruction`][blueye.protocol.types.mission_planning.Instruction], which can also be built directly, for example `bp.Instruction(wait_for_command={"wait_for_seconds": 4})`.
 
 Next we create the mission using these instructions. The mission is created by passing a list of instructions to the [`prepare_new_mission`][blueye.sdk.mission.prepare_new_mission] function. It copies the instructions and numbers them 1 to n in list order, the same numbering the Blueye app uses. The drone reports progress by these ids in [`MissionStatus.completed_instruction_ids`][blueye.protocol.types.mission_planning.MissionStatus] and [`ReferenceAutoPilot.active_instruction_id`][blueye.protocol.types.mission_planning.ReferenceAutoPilot].
 
@@ -27,6 +45,8 @@ go_to_seabed_mission = prepare_new_mission(
     mission_name = "Go to seabed and take a picture",
 )
 ```
+
+`prepare_new_mission` also takes a `default_surge_speed` and a `default_heave_speed` for the mission. The drone uses them where an instruction has no speed of its own: the surge speed on the way home in a go to home instruction, which it travels at 0.6 m/s otherwise. The helpers above give every other instruction its own speed. Blunux 4 does not read the mission defaults.
 
 The drone accepts at most 50 instructions in a mission, and at most 300 m between two consecutive waypoints. Instructions between two waypoints do not shorten the leg: the drone measures from one waypoint to the next one in the list. `prepare_new_mission` raises `ValueError` for a mission that breaks either limit. While the mission runs the drone also measures the distance to the waypoint it is heading for, and aborts the mission when that is more than 300 m. So the first waypoint has to be within 300 m of where the drone is when it starts on it.
 
@@ -90,15 +110,13 @@ The drone also aborts a mission when a waypoint is more than 300 m away, when it
 The go to home instruction takes the drone to the pilot, and the drone cannot find the pilot's position itself. The Blueye app sends the position of the phone or tablet it runs on. A script sends it with [`set_pilot_position`][blueye.sdk.drone.Drone.set_pilot_position], before it starts a mission with a go to home instruction:
 
 ```python
-import blueye.protocol as bp
 from blueye.sdk import Drone
-from blueye.sdk.mission import prepare_new_mission
+from blueye.sdk.mission import create_go_to_home_instruction, prepare_new_mission
 
 d = Drone()
 d.set_pilot_position(latitude=63.4415, longitude=10.4174)
 
-go_home = bp.Instruction(go_to_home_command={})
-d.mission.load_and_run(prepare_new_mission([go_home]))
+d.mission.load_and_run(prepare_new_mission([create_go_to_home_instruction()]))
 ```
 
 The drone keeps the position until it gets a new one or restarts, and reads it again every 2 seconds while it is on its way home, so a script on a moving boat can keep sending its position. [`get_pilot_position`][blueye.sdk.drone.Drone.get_pilot_position] returns the position the drone holds, or `None` when it has none. The drone treats a latitude or longitude of exactly 0 as not set.
@@ -141,13 +159,14 @@ The termial output can however quickly become cluttered when the logs are being 
 The mission can be exported to a JSON file using the [`export_to_json`][blueye.sdk.mission.export_to_json] method. This allows you to save the mission for later use or share it with others. It is also possible to load the json file in the Blueye App.
 
 ```python
-import blueye.protocol as bp
-from blueye.sdk.mission import export_to_json, prepare_new_mission
+from blueye.sdk.mission import (
+    create_go_to_seabed_instruction,
+    export_to_json,
+    prepare_new_mission,
+)
 
 # Create a mission
-mission = prepare_new_mission(
-    instruction_list=[bp.Instruction(go_to_seabed_command={"desired_speed": 0.3})]
-)
+mission = prepare_new_mission(instruction_list=[create_go_to_seabed_instruction()])
 
 # Export the mission to a JSON file
 export_to_json(mission, "exported_mission.json")

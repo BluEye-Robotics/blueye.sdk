@@ -791,3 +791,211 @@ def test_prepare_new_mission_measures_each_leg_on_its_own():
             _waypoint("C", 63.44450, 10.4),
         ]
     )
+
+
+mission = blueye.sdk.mission
+SURFACE = bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SURFACE
+SEABED = bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SEABED
+
+
+def test_create_waypoint_instruction_with_the_seabed_as_reference():
+    waypoint = mission.create_waypoint_instruction(
+        "waypoint", 60.0, 10.0, depth=2.0, depth_zero_reference=SEABED
+    )
+    depth_set_point = waypoint.waypoint_command.waypoint.depth_set_point
+    assert depth_set_point.depth == 2.0
+    assert depth_set_point.depth_zero_reference == SEABED
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ({"circle_of_acceptance": 0}, "circle of acceptance must be greater than 0"),
+        ({"circle_of_acceptance": -1}, "circle of acceptance must be greater than 0"),
+        ({"speed_to_target": 0}, "speed to the target must be greater than 0"),
+        ({"speed_to_target": float("nan")}, "speed to the target must be greater than 0"),
+        ({"depth": 1, "speed_to_depth": 0}, "speed to the depth must be greater than 0"),
+        ({"depth": -1}, "depth must be 0 or more"),
+        (
+            {"depth": 1, "depth_zero_reference": bp.DepthZeroReference(0)},
+            "must be DEPTH_ZERO_REFERENCE_SURFACE or DEPTH_ZERO_REFERENCE_SEABED, got "
+            "DEPTH_ZERO_REFERENCE_UNSPECIFIED",
+        ),
+        ({"depth": 1, "depth_zero_reference": 9}, r"got UNKNOWN\(9\)"),
+    ],
+)
+def test_create_waypoint_instruction_rejects_values_the_drone_cannot_use(arguments, message):
+    with pytest.raises(ValueError, match=message):
+        mission.create_waypoint_instruction("waypoint", 60.0, 10.0, **arguments)
+
+
+def test_create_waypoint_instruction_without_depth_ignores_the_depth_arguments():
+    mission.create_waypoint_instruction(
+        "waypoint", 60.0, 10.0, speed_to_depth=0, depth_zero_reference=0
+    )
+
+
+def test_create_depth_instruction():
+    assert mission.create_depth_instruction(5.0) == bp.Instruction(
+        depth_set_point_command={
+            "depth_set_point": {
+                "depth": 5.0,
+                "speed_to_depth": 0.3,
+                "depth_zero_reference": SURFACE,
+            }
+        }
+    )
+
+
+def test_create_depth_instruction_above_the_seabed():
+    instruction = mission.create_depth_instruction(1.5, SEABED, speed_to_depth=0.1)
+    depth_set_point = instruction.depth_set_point_command.depth_set_point
+    assert depth_set_point.depth == 1.5
+    assert depth_set_point.speed_to_depth == pytest.approx(0.1)
+    assert depth_set_point.depth_zero_reference == SEABED
+
+
+@pytest.mark.parametrize(
+    "arguments, message",
+    [
+        ({"depth": -0.1}, "depth must be 0 or more"),
+        ({"depth": 1, "speed_to_depth": 0}, "speed to the depth must be greater than 0"),
+        (
+            {"depth": 1, "depth_zero_reference": bp.DepthZeroReference(0)},
+            "DEPTH_ZERO_REFERENCE_UNSPECIFIED",
+        ),
+    ],
+)
+def test_create_depth_instruction_rejects_values_the_drone_cannot_use(arguments, message):
+    with pytest.raises(ValueError, match=message):
+        mission.create_depth_instruction(**arguments)
+
+
+def test_create_go_to_surface_and_seabed_instructions():
+    assert mission.create_go_to_surface_instruction() == bp.Instruction(
+        go_to_surface_command={"desired_speed": 0.3}
+    )
+    assert mission.create_go_to_seabed_instruction(speed=0.2) == bp.Instruction(
+        go_to_seabed_command={"desired_speed": 0.2}
+    )
+
+
+@pytest.mark.parametrize(
+    "create",
+    [mission.create_go_to_surface_instruction, mission.create_go_to_seabed_instruction],
+)
+def test_create_go_to_surface_and_seabed_instructions_reject_a_speed_of_0(create):
+    with pytest.raises(ValueError, match="speed must be greater than 0"):
+        create(speed=0)
+
+
+def test_create_go_to_home_instruction_sets_the_command():
+    instruction = mission.create_go_to_home_instruction()
+    assert "go_to_home_command" in instruction
+    # The empty command has to survive the trip to the drone
+    assert "go_to_home_command" in bp.Instruction.deserialize(bp.Instruction.serialize(instruction))
+
+
+def test_create_wait_instruction():
+    assert mission.create_wait_instruction(4) == wait
+    assert mission.create_wait_instruction(0).wait_for_command.wait_for_seconds == 0
+    with pytest.raises(ValueError, match="time to wait must be 0 or more"):
+        mission.create_wait_instruction(-1)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO,
+        bp.CameraAction.CAMERA_ACTION_STOP_TAKING_PHOTOS,
+        bp.CameraAction.CAMERA_ACTION_START_RECORDING,
+        bp.CameraAction.CAMERA_ACTION_STOP_RECORDING,
+    ],
+)
+def test_create_camera_instruction(action):
+    assert mission.create_camera_instruction(action) == bp.Instruction(
+        camera_command={"camera_action": action}
+    )
+    with pytest.raises(ValueError, match="does not take an interval"):
+        mission.create_camera_instruction(action, interval=2)
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        bp.CameraAction.CAMERA_ACTION_TAKE_PHOTOS_TIME,
+        bp.CameraAction.CAMERA_ACTION_TAKE_PHOTOS_DISTANCE,
+    ],
+)
+def test_create_camera_instruction_with_an_interval(action):
+    assert mission.create_camera_instruction(action, interval=2.5) == bp.Instruction(
+        camera_command={"camera_action": action, "action_param": 2.5}
+    )
+    with pytest.raises(ValueError, match=f"{action.name} needs an interval"):
+        mission.create_camera_instruction(action)
+    with pytest.raises(ValueError, match="interval must be greater than 0"):
+        mission.create_camera_instruction(action, interval=0)
+
+
+@pytest.mark.parametrize("action", [bp.CameraAction.CAMERA_ACTION_UNSPECIFIED, 42, "photo"])
+def test_create_camera_instruction_rejects_an_unknown_action(action):
+    with pytest.raises(ValueError, match="Not a camera action for a mission"):
+        mission.create_camera_instruction(action)
+
+
+def test_create_camera_instruction_accepts_the_action_as_a_number():
+    assert mission.create_camera_instruction(1) == bp.Instruction(
+        camera_command={"camera_action": bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO}
+    )
+
+
+def test_create_tilt_instructions():
+    assert mission.create_tilt_camera_instruction(30.0) == tilt_camera_top
+    assert mission.create_tilt_camera_instruction(0) == tilt_camera_center
+    assert mission.create_tilt_multibeam_instruction(-10.0) == bp.Instruction(
+        tilt_multibeam_command={"multibeam_servo": {"angle": -10.0}}
+    )
+
+
+def test_create_control_mode_instruction():
+    vertical = bp.ControlModeVertical.CONTROL_MODE_VERTICAL_AUTO_DEPTH
+    horizontal = bp.ControlModeHorizontal.CONTROL_MODE_HORIZONTAL_STATION_KEEPING
+
+    assert mission.create_control_mode_instruction(vertical, horizontal) == bp.Instruction(
+        control_mode_command={
+            "control_mode_vertical": vertical,
+            "control_mode_horizontal": horizontal,
+        }
+    )
+    only_horizontal = mission.create_control_mode_instruction(horizontal=horizontal)
+    assert only_horizontal.control_mode_command.control_mode_vertical == 0
+    assert only_horizontal.control_mode_command.control_mode_horizontal == horizontal
+    with pytest.raises(ValueError, match="vertical mode, a horizontal mode, or both"):
+        mission.create_control_mode_instruction()
+
+
+def test_prepare_new_mission_leaves_the_defaults_to_the_drone():
+    prepared = mission.prepare_new_mission([wait])
+    assert prepared.default_surge_speed == 0
+    assert prepared.default_heave_speed == 0
+    assert prepared.default_circle_of_acceptance == 0
+
+
+def test_prepare_new_mission_sets_the_defaults():
+    prepared = mission.prepare_new_mission(
+        [wait],
+        default_surge_speed=0.4,
+        default_heave_speed=0.2,
+        default_circle_of_acceptance=3.0,
+    )
+    assert prepared.default_surge_speed == pytest.approx(0.4)
+    assert prepared.default_heave_speed == pytest.approx(0.2)
+    assert prepared.default_circle_of_acceptance == 3.0
+
+
+@pytest.mark.parametrize(
+    "argument", ["default_surge_speed", "default_heave_speed", "default_circle_of_acceptance"]
+)
+def test_prepare_new_mission_rejects_a_default_of_0(argument):
+    with pytest.raises(ValueError, match="must be greater than 0"):
+        mission.prepare_new_mission([wait], **{argument: 0})

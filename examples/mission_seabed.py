@@ -4,7 +4,12 @@ import logging.handlers
 import blueye.protocol as bp
 
 from blueye.sdk import Drone
-from blueye.sdk.mission import prepare_new_mission
+from blueye.sdk.mission import (
+    create_camera_instruction,
+    create_go_to_seabed_instruction,
+    create_go_to_surface_instruction,
+    prepare_new_mission,
+)
 
 # Set up logging
 logger = logging.getLogger("blueye.sdk")
@@ -15,11 +20,9 @@ socket_handler = logging.handlers.SocketHandler(
 logger.addHandler(socket_handler)
 
 # Create some instructions for the mission
-go_to_seabed = bp.Instruction(go_to_seabed_command={"desired_speed": 0.3})
-take_picture = bp.Instruction(
-    camera_command={"camera_action": bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO}
-)
-go_to_surface = bp.Instruction(go_to_surface_command={"desired_speed": 0.3})
+go_to_seabed = create_go_to_seabed_instruction()
+take_picture = create_camera_instruction(bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO)
+go_to_surface = create_go_to_surface_instruction()
 
 # Create a mission with the instructions
 mission = prepare_new_mission(

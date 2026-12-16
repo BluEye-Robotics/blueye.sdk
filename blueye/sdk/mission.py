@@ -153,6 +153,37 @@ class _NotificationWatch:
         return f" The drone reported {described}."
 
 
+def _check_positive(name: str, value: float):
+    """Raise `ValueError` unless the value is a number above 0."""
+    if not value > 0:
+        raise ValueError(f"{name} must be greater than 0, got {value}")
+
+
+def _check_not_negative(name: str, value: float):
+    """Raise `ValueError` unless the value is a number that is 0 or more."""
+    if not value >= 0:
+        raise ValueError(f"{name} must be 0 or more, got {value}")
+
+
+def _depth_set_point(
+    depth: float, speed_to_depth: float, depth_zero_reference: bp.DepthZeroReference
+) -> bp.DepthSetPoint:
+    """A checked depth set point, for the waypoint and depth instructions."""
+    _check_not_negative("The depth", depth)
+    _check_positive("The speed to the depth", speed_to_depth)
+    if depth_zero_reference not in (
+        bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SURFACE,
+        bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SEABED,
+    ):
+        raise ValueError(
+            "The depth zero reference must be DEPTH_ZERO_REFERENCE_SURFACE or "
+            f"DEPTH_ZERO_REFERENCE_SEABED, got {describe_enum(depth_zero_reference)}"
+        )
+    return bp.DepthSetPoint(
+        depth=depth, speed_to_depth=speed_to_depth, depth_zero_reference=depth_zero_reference
+    )
+
+
 def create_waypoint_instruction(
     waypoint_name: str,
     latitude: float,
@@ -162,9 +193,12 @@ def create_waypoint_instruction(
     speed_to_depth: float = 0.3,
     circle_of_acceptance: float = 1,
     waypoint_id: int = 0,
+    depth_zero_reference: bp.DepthZeroReference = bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SURFACE,
 ) -> bp.Instruction:
     """
     Helper function to create waypoint instructions.
+
+    The drone needs a valid position for a waypoint, see the mission guide.
 
     Args:
         waypoint_name (str): The name of the waypoint.
@@ -176,20 +210,31 @@ def create_waypoint_instruction(
                                  drone at the surface on the way to the waypoint. None (the
                                  default) leaves the depth set point out, and the drone keeps
                                  the depth it has. Blunux versions before 6.0 ignore a depth
-                                 of 0 and keep the drone's depth.
-        circle_of_acceptance: The radius of the circle of acceptance (meters).
+                                 of 0 and keep the drone's depth. With the seabed as
+                                 `depth_zero_reference` it is the height above the seabed.
+        circle_of_acceptance: The radius of the circle of acceptance (meters). The drone has
+                              reached the waypoint when it is within this distance of it.
         speed_to_target: The speed to the waypoint (m/s).
         speed_to_depth: The vertical speed to the depth set point (m/s). Not used when depth is
                         None.
         waypoint_id: The ID of the waypoint.
+        depth_zero_reference: What `depth` is measured from. `DEPTH_ZERO_REFERENCE_SURFACE`
+                              (the default) makes it meters below the surface,
+                              `DEPTH_ZERO_REFERENCE_SEABED` meters above the seabed, which needs
+                              a DVL or another altitude sensor. Not used when depth is None.
 
     Raises:
-        ValueError: If latitude or longitude are out of bounds.
+        ValueError: If latitude or longitude are out of bounds, if a speed or the circle of
+            acceptance is not greater than 0, if the depth is negative, or if the depth zero
+            reference is not the surface or the seabed.
 
     Returns:
         Instruction: An Instruction object with the specified waypoint details.
     """
     check_latitude_longitude(latitude, longitude)
+    # The drone never counts a waypoint with a circle of acceptance of 0 as reached
+    _check_positive("The circle of acceptance", circle_of_acceptance)
+    _check_positive("The speed to the target", speed_to_target)
     global_position = bp.LatLongPosition()
     global_position.latitude = latitude
     global_position.longitude = longitude
@@ -201,11 +246,7 @@ def create_waypoint_instruction(
     waypoint.circle_of_acceptance = circle_of_acceptance
     waypoint.speed_to_target = speed_to_target
     if depth is not None:
-        depth_set_point = bp.DepthSetPoint()
-        depth_set_point.depth = depth
-        depth_set_point.depth_zero_reference = bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SURFACE
-        depth_set_point.speed_to_depth = speed_to_depth
-        waypoint.depth_set_point = depth_set_point
+        waypoint.depth_set_point = _depth_set_point(depth, speed_to_depth, depth_zero_reference)
 
     waypoint_command = bp.WaypointCommand(waypoint=waypoint)
 
@@ -213,10 +254,228 @@ def create_waypoint_instruction(
     return instruction
 
 
+def create_depth_instruction(
+    depth: float,
+    depth_zero_reference: bp.DepthZeroReference = bp.DepthZeroReference.DEPTH_ZERO_REFERENCE_SURFACE,
+    speed_to_depth: float = 0.3,
+) -> bp.Instruction:
+    """Create an instruction that takes the drone to a depth, or to a height above the seabed.
+
+    The drone moves vertically until it is within 0.1 m of the target. It then holds the depth
+    with auto depth, or the height with auto altitude when the seabed is the reference.
+
+    Args:
+        depth: Meters below the surface, or meters above the seabed with the seabed as
+            `depth_zero_reference`.
+        depth_zero_reference: What `depth` is measured from. `DEPTH_ZERO_REFERENCE_SURFACE`
+            (the default) or `DEPTH_ZERO_REFERENCE_SEABED`, which needs a DVL or another
+            altitude sensor. Without one the drone skips the instruction.
+        speed_to_depth: The vertical speed (m/s).
+
+    Raises:
+        ValueError: If the depth is negative, if the speed is not greater than 0, or if the
+            depth zero reference is not the surface or the seabed.
+
+    Returns:
+        The instruction.
+    """
+    depth_set_point = _depth_set_point(depth, speed_to_depth, depth_zero_reference)
+    return bp.Instruction(depth_set_point_command={"depth_set_point": depth_set_point})
+
+
+def create_go_to_surface_instruction(speed: float = 0.3) -> bp.Instruction:
+    """Create an instruction that takes the drone to the surface.
+
+    The drone holds the surface with auto depth when it gets there.
+
+    Args:
+        speed: The vertical speed (m/s). Blunux versions that do not read it ascend at 0.3 m/s.
+
+    Raises:
+        ValueError: If the speed is not greater than 0.
+
+    Returns:
+        The instruction.
+    """
+    _check_positive("The speed", speed)
+    return bp.Instruction(go_to_surface_command={"desired_speed": speed})
+
+
+def create_go_to_seabed_instruction(speed: float = 0.3) -> bp.Instruction:
+    """Create an instruction that takes the drone down to the seabed.
+
+    The drone descends until it stops against the bottom, or until an altitude sensor reads
+    less than 1 m, and then holds its depth with auto depth. It needs no altitude sensor.
+
+    Args:
+        speed: The vertical speed (m/s). Blunux versions that do not read it descend at 0.3 m/s.
+
+    Raises:
+        ValueError: If the speed is not greater than 0.
+
+    Returns:
+        The instruction.
+    """
+    _check_positive("The speed", speed)
+    return bp.Instruction(go_to_seabed_command={"desired_speed": speed})
+
+
+def create_go_to_home_instruction() -> bp.Instruction:
+    """Create an instruction that takes the drone to the pilot's position.
+
+    The drone needs a valid position of its own, and the pilot's position from
+    [`set_pilot_position`][blueye.sdk.drone.Drone.set_pilot_position] or the Blueye app. It
+    keeps its depth and has arrived when it is within 6 m of the pilot's position. It travels
+    at the mission's default surge speed, see
+    [`prepare_new_mission`][blueye.sdk.mission.prepare_new_mission].
+
+    Returns:
+        The instruction.
+    """
+    return bp.Instruction(go_to_home_command={})
+
+
+def create_wait_instruction(seconds: float) -> bp.Instruction:
+    """Create an instruction that makes the drone wait before the next instruction.
+
+    The drone switches station keeping on while it waits, which holds the position when the
+    drone has a valid one.
+
+    Args:
+        seconds: How long to wait.
+
+    Raises:
+        ValueError: If seconds is negative.
+
+    Returns:
+        The instruction.
+    """
+    _check_not_negative("The time to wait", seconds)
+    return bp.Instruction(wait_for_command={"wait_for_seconds": seconds})
+
+
+_INTERVAL_CAMERA_ACTIONS = (
+    bp.CameraAction.CAMERA_ACTION_TAKE_PHOTOS_TIME,
+    bp.CameraAction.CAMERA_ACTION_TAKE_PHOTOS_DISTANCE,
+)
+
+
+def create_camera_instruction(
+    camera_action: bp.CameraAction, interval: Optional[float] = None
+) -> bp.Instruction:
+    """Create an instruction for the main camera.
+
+    The instruction is done as soon as the drone has passed it on to the camera, so the mission
+    moves on while a recording or a series of photos runs.
+
+    Args:
+        camera_action: What the camera should do:
+
+            - `CAMERA_ACTION_TAKE_PHOTO`: take one picture.
+            - `CAMERA_ACTION_TAKE_PHOTOS_TIME`: take a picture every `interval` seconds while
+              the mission runs.
+            - `CAMERA_ACTION_TAKE_PHOTOS_DISTANCE`: take a picture every `interval` meters the
+              drone travels. Needs a valid position.
+            - `CAMERA_ACTION_STOP_TAKING_PHOTOS`: stop a series of photos. The drone also
+              stops it when the mission completes or is cleared.
+            - `CAMERA_ACTION_START_RECORDING` and `CAMERA_ACTION_STOP_RECORDING`: start and
+              stop a video recording. A recording that is not stopped keeps running after the
+              mission.
+        interval: Seconds between two photos for `CAMERA_ACTION_TAKE_PHOTOS_TIME`, meters for
+            `CAMERA_ACTION_TAKE_PHOTOS_DISTANCE`. Leave it out for the other actions.
+
+    Raises:
+        ValueError: If the action is not one of the above, if an interval action has no interval
+            above 0, or if another action is given an interval.
+
+    Returns:
+        The instruction.
+    """
+    if camera_action not in tuple(bp.CameraAction) or (
+        camera_action == bp.CameraAction.CAMERA_ACTION_UNSPECIFIED
+    ):
+        raise ValueError(f"Not a camera action for a mission: {describe_enum(camera_action)}")
+    camera_action = bp.CameraAction(camera_action)
+    if camera_action in _INTERVAL_CAMERA_ACTIONS:
+        if interval is None:
+            raise ValueError(f"{camera_action.name} needs an interval")
+        _check_positive("The interval", interval)
+        return bp.Instruction(
+            camera_command={"camera_action": camera_action, "action_param": interval}
+        )
+    if interval is not None:
+        raise ValueError(f"{camera_action.name} does not take an interval")
+    return bp.Instruction(camera_command={"camera_action": camera_action})
+
+
+def create_tilt_camera_instruction(angle: float) -> bp.Instruction:
+    """Create an instruction that tilts the main camera.
+
+    The mission moves on at once, without waiting for the camera to reach the angle. Follow it
+    with a wait instruction when the next instruction needs the camera in place.
+
+    Args:
+        angle: The tilt angle in degrees, 0 is straight ahead and positive is up. The drone
+            limits it to the tilt range of the model, see the models page of the documentation.
+
+    Returns:
+        The instruction.
+    """
+    return bp.Instruction(tilt_main_camera_command={"tilt_angle": {"value": angle}})
+
+
+def create_tilt_multibeam_instruction(angle: float) -> bp.Instruction:
+    """Create an instruction that tilts the multibeam sonar with its servo.
+
+    The drone skips the instruction when it has no multibeam servo on a guest port.
+
+    Args:
+        angle: The servo angle in degrees. The drone limits it to the range of the servo.
+
+    Returns:
+        The instruction.
+    """
+    return bp.Instruction(tilt_multibeam_command={"multibeam_servo": {"angle": angle}})
+
+
+def create_control_mode_instruction(
+    vertical: Optional[bp.ControlModeVertical] = None,
+    horizontal: Optional[bp.ControlModeHorizontal] = None,
+) -> bp.Instruction:
+    """Create an instruction that changes the drone's auto modes.
+
+    Args:
+        vertical: `CONTROL_MODE_VERTICAL_AUTO_DEPTH`, `CONTROL_MODE_VERTICAL_AUTO_ALTITUDE`
+            (needs a valid altitude) or `CONTROL_MODE_VERTICAL_MANUAL`, which switches both
+            off. `None` leaves the vertical mode as it is.
+        horizontal: `CONTROL_MODE_HORIZONTAL_AUTO_HEADING`,
+            `CONTROL_MODE_HORIZONTAL_STATION_KEEPING` (needs a valid position from a DVL or
+            the Blueye GNSS) or `CONTROL_MODE_HORIZONTAL_MANUAL`, which switches both off.
+            `None` leaves the horizontal mode as it is.
+
+    Raises:
+        ValueError: If neither a vertical nor a horizontal mode is given.
+
+    Returns:
+        The instruction.
+    """
+    if vertical is None and horizontal is None:
+        raise ValueError("Give a vertical mode, a horizontal mode, or both")
+    command = bp.ControlModeCommand()
+    if vertical is not None:
+        command.control_mode_vertical = vertical
+    if horizontal is not None:
+        command.control_mode_horizontal = horizontal
+    return bp.Instruction(control_mode_command=command)
+
+
 def prepare_new_mission(
     instruction_list: List[bp.Instruction],
     mission_id: int = 0,
     mission_name: str = "",
+    default_surge_speed: Optional[float] = None,
+    default_heave_speed: Optional[float] = None,
+    default_circle_of_acceptance: Optional[float] = None,
 ) -> bp.Mission:
     """Creates a mission from a list of instructions
 
@@ -226,10 +485,21 @@ def prepare_new_mission(
     `ReferenceAutoPilot.active_instruction_id` refer to them. The instructions passed in are left
     unchanged, so the same instruction object can appear more than once in the list.
 
+    Blunux 4 does not read the three mission defaults and uses 0.6 m/s and 0.3 m/s.
+
     Args:
         mission_id: ID of the mission
         mission_name: Name of the mission
         instruction_list: List of instructions to create the mission from
+        default_surge_speed: The horizontal speed (m/s) the drone uses where an instruction has
+            none: for go to home, and for a waypoint with a speed of 0, which
+            [`create_waypoint_instruction`][blueye.sdk.mission.create_waypoint_instruction]
+            does not make. `None` leaves it to the drone, which uses 0.6 m/s.
+        default_heave_speed: The vertical speed (m/s) for go to surface and go to seabed
+            instructions with a speed of 0, which the helpers here do not make. `None` leaves
+            it to the drone, which uses 0.3 m/s.
+        default_circle_of_acceptance: Stored in the mission (meters). The drone does not apply
+            it: every waypoint needs its own circle of acceptance.
 
     Raises:
         ValueError: If there are more than 50 instructions
@@ -237,7 +507,8 @@ def prepare_new_mission(
             waypoints are more than 300 m apart
             ([`MAX_LEG_LENGTH`][blueye.sdk.mission.MAX_LEG_LENGTH]). The drone turns down a
             mission that breaks either limit. Instructions between two waypoints do not shorten
-            the leg: the drone measures from one waypoint to the next one in the list.
+            the leg: the drone measures from one waypoint to the next one in the list. Also if
+            a default is given that is not greater than 0.
 
     Returns:
         A mission object with the instructions and their respective IDs
@@ -260,7 +531,17 @@ def prepare_new_mission(
         instruction_copy = copy.deepcopy(instruction)
         instruction_copy.id = position
         instructions.append(instruction_copy)
-    return bp.Mission(id=mission_id, name=mission_name, instructions=instructions)
+    mission = bp.Mission(id=mission_id, name=mission_name, instructions=instructions)
+    if default_surge_speed is not None:
+        _check_positive("The default surge speed", default_surge_speed)
+        mission.default_surge_speed = default_surge_speed
+    if default_heave_speed is not None:
+        _check_positive("The default heave speed", default_heave_speed)
+        mission.default_heave_speed = default_heave_speed
+    if default_circle_of_acceptance is not None:
+        _check_positive("The default circle of acceptance", default_circle_of_acceptance)
+        mission.default_circle_of_acceptance = default_circle_of_acceptance
+    return mission
 
 
 def import_from_json(input_path: Path | str) -> bp.Mission:
@@ -317,11 +598,14 @@ class Mission:
         1. Create some instructions
             ```python
             import blueye.protocol as bp
-            go_to_seabed = bp.Instruction(go_to_seabed_command={"desired_speed": 0.3})
-            take_picture = bp.Instruction(camera_command={
-                "camera_action": bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO
-            })
-            go_to_surface = bp.Instruction(go_to_surface_command={"desired_speed": 0.3})
+            from blueye.sdk.mission import (
+                create_camera_instruction,
+                create_go_to_seabed_instruction,
+                create_go_to_surface_instruction,
+            )
+            go_to_seabed = create_go_to_seabed_instruction()
+            take_picture = create_camera_instruction(bp.CameraAction.CAMERA_ACTION_TAKE_PHOTO)
+            go_to_surface = create_go_to_surface_instruction()
             ```
 
         2. Create a mission with the instructions
