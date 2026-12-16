@@ -144,4 +144,6 @@ The drone keeps the palette until it restarts, and [`get_color_filter`][blueye.s
 
 [`is_recording`][blueye.sdk.guestport.Multibeam.is_recording] tells whether the drone is recording the sonar. The drone has one record command for the main camera, the guest port camera and the multibeam, and the SDK's camera methods fill in the multibeam's current state when they start or stop a camera, so a sonar recording started from the Blueye app keeps running. The state they fill in is the last one the drone reported, twice a second by default, so a sonar recording that started after that report can still be stopped by a camera command. See [Recording video and taking pictures](video/recording-and-stills.md).
 
+A recording is a `.mbez` file with the pings in it. The log index lists the recordings of each dive, see [Reading multibeam recordings](logs/multibeam-recordings.md).
+
 The drone records the sonar only while it is running and while the multibeam switch in its storage settings is on. On the X3 Ultra and X7 a sonar recording also raises the log rate of six telemetry messages, see [Subscribing to a telemetry message](telemetry-callback.md#adjusting-the-logging-frequency-of-a-telemetry-message).

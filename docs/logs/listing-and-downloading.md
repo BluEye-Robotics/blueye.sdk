@@ -73,6 +73,19 @@ Each entry in the index is a [`LogFile`][blueye.sdk.logs.LogFile] with these att
 | `max_depth_magnitude` | `int`      | Deepest point of the log in meters, rounded down as described above.                            |
 | `download_url`        | `str`      | The URL the log is downloaded from.                                                             |
 | `content`             | `bytes`    | The downloaded, still compressed, log, or `None` until `download()` has been called.           |
+| `videos`              | `list`     | The videos recorded during the log, as [`MediaFile`][blueye.sdk.logs.MediaFile] objects.        |
+| `pictures`            | `list`     | The pictures taken during the log. Empty on Blunux older than 4.5.                              |
+| `multibeam_recordings` | `list`    | The multibeam sonar recordings made during the log. Empty on Blunux older than 4.5.             |
+
+Each [`MediaFile`][blueye.sdk.logs.MediaFile] has the `name` of the file and a `download()` method, so the media of a dive can be fetched with its log:
+
+```python
+log = myDrone.logs[-1]
+for media in log.videos + log.pictures + log.multibeam_recordings:
+    media.download("dive/")
+```
+
+A file that has been deleted from the drone stays in the list of its log, and downloading it raises `requests.HTTPError`. See [Reading multibeam recordings](multibeam-recordings.md) for what is in a sonar recording.
 
 ## Selecting a log file
 
